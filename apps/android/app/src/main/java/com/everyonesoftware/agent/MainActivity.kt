@@ -75,7 +75,8 @@ class MainActivity: ComponentActivity() {
  val state by controller.state.collectAsState()
  val drawer=rememberDrawerState(DrawerValue.Closed); val scope=rememberCoroutineScope()
  BackHandler(state.screen!="chat" && state.user!=null) { controller.navigate("chat") }
- MaterialTheme { Surface(Modifier.fillMaxSize()) {
+ // Keep the background full-window, but inset every screen and the drawer together.
+ MaterialTheme { Surface(Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize().safeDrawingPadding()) {
  if(state.restoring) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Column(horizontalAlignment=Alignment.CenterHorizontally) { AgentBrand(style=MaterialTheme.typography.headlineMedium); CircularProgressIndicator(); Text("Loading Agent…") } }
  else if(state.user==null) Login(controller,state)
  else ModalNavigationDrawer(drawerState=drawer,drawerContent={ ModalDrawerSheet(drawerContainerColor=Color(0xff181b1a)) {
@@ -101,11 +102,11 @@ class MainActivity: ComponentActivity() {
  } }
  }
  if(state.pendingResearch!=null) AlertDialog(onDismissRequest={},title={ Text("Allow public-web research?") },text={ Column { Text("This task may send searches to Brave Search. Permission applies only to this task; ordinary chat remains tool-free."); Text(state.pendingResearch!!.toString(),style=MaterialTheme.typography.bodySmall) } },confirmButton={ TextButton(onClick={ controller.approveResearch() },enabled=!state.busy) { Text("Allow this task") } },dismissButton={ Column { TextButton(onClick={ controller.answerWithoutBrowsing() },enabled=!state.busy) { Text("Answer without browsing") }; TextButton(onClick={ controller.endResearch() },enabled=!state.busy) { Text("Cancel") } } })
- } }
+ } } }
 }
 @Composable private fun Login(controller: AgentController,state: AgentState) {
  var endpoint by remember { mutableStateOf(state.endpoint) }; var username by remember { mutableStateOf("") }; var password by remember { mutableStateOf("") }; var register by remember { mutableStateOf(false) }
- Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
   Spacer(Modifier.height(40.dp)); AgentBrand(style=MaterialTheme.typography.headlineLarge); Text("Your private conversation workspace")
   Field("Server address",endpoint,{ endpoint=it },tag="server"); Field("Username",username,{ username=it },tag="username"); Field("Password",password,{ password=it },true,"password")
   if(state.error.isNotEmpty()) Text(state.error,color=MaterialTheme.colorScheme.error)
@@ -115,7 +116,7 @@ class MainActivity: ComponentActivity() {
 }
 @Composable private fun ChatView(controller: AgentController,state: AgentState) {
  var draft by remember(state.conversation) { mutableStateOf("") }; var browse by remember { mutableStateOf(false) }; var models by remember { mutableStateOf(false) }
- Column(Modifier.fillMaxSize().imePadding()) {
+ Column(Modifier.fillMaxSize()) {
   val list=androidx.compose.foundation.lazy.rememberLazyListState()
   LaunchedEffect(state.messages.size) { if(state.messages.isNotEmpty()) list.animateScrollToItem(state.messages.lastIndex) }
   LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=list,contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {

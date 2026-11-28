@@ -2,20 +2,25 @@ package com.everyonesoftware.agent
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.*
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import java.io.Closeable
+import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
 
 class ControllerUiRegressionTest {
  @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
- private inner class Fixture(val pending: Boolean=false, val resets: Boolean=false, val failConsume: Boolean=false) : Closeable {
+ private inner class Fixture(val pending: Boolean=false, val resets: Boolean=false, val failConsume: Boolean=false, edgeToEdgeChat: Boolean=false) : Closeable {
   val requests=CopyOnWriteArrayList<RecordedRequest>()
+  val actionPosts get()=requests.filter { it.method=="POST" && it.path!="/api/auth/login" }
   private val profile="profile_abcdefghijklmnopqrstuv"
   private val expiry=4102444800L
   private val status="""{"profile_id":"$profile","connection_id":"connection","state":"connected","available":true,"resets":{"available_count":1,"expirations":[{"count":1,"expires_at":$expiry}],"details_complete":true,"next":{"credit_id":"first-credit","expires_at":$expiry},"history":[{"kind":"expired","at":1795050000}]}}"""
@@ -41,14 +46,20 @@ class ControllerUiRegressionTest {
     }
     return MockResponse().setBody(body).setHeader("Content-Type","application/json")
    } }
-   val endpoint=server.url("/").toString()
+   server.start(InetAddress.getByName("127.0.0.1"),0)
+   val endpoint="http://127.0.0.1:${server.port}/"
    compose.runOnUiThread {
+    if(edgeToEdgeChat) compose.activity.enableEdgeToEdge()
     compose.activity.setContent { AgentTheme { AgentApp(controller) } }
     controller.login(endpoint,"fixture","fixture-password",false)
    }
-   compose.waitUntil(10000) { controller.state.value.user!=null && !controller.state.value.busy }
-   compose.onNodeWithContentDescription("Settings").performClick()
-   compose.waitUntil(10000) { controller.state.value.researchSettings!=null && !controller.state.value.busy }
+   compose.waitUntil(30000) { !controller.state.value.busy }
+   assertNotNull("Fixture sign-in failed: ${controller.state.value.error}; requests=${requests.map { it.path }}",controller.state.value.user)
+   if(!edgeToEdgeChat) {
+    compose.onNodeWithContentDescription("Settings").performClick()
+    compose.waitUntil(30000) { !controller.state.value.busy }
+    assertNotNull("Fixture Settings failed: ${controller.state.value.error}; requests=${requests.map { it.path }}",controller.state.value.researchSettings)
+   }
   }
   fun click(label: String) {
    compose.onNodeWithTag("settings-scroll").performScrollToNode(hasText(label))
@@ -56,6 +67,22 @@ class ControllerUiRegressionTest {
    compose.waitUntil(10000) { !controller.state.value.busy }
   }
   override fun close() { compose.runOnUiThread { controller.close() }; server.close() }
+ }
+ @Test fun edgeToEdgeConversationMenuIsBelowStatusBarAndOpensWithTouch() {
+  Fixture(edgeToEdgeChat=true).use {
+   val menu=compose.onNodeWithContentDescription("Conversations")
+   val statusBarBottom=compose.runOnIdle {
+    checkNotNull(ViewCompat.getRootWindowInsets(compose.activity.window.decorView))
+     .getInsets(WindowInsetsCompat.Type.statusBars()).top
+   }
+   assertTrue("Test requires a visible status bar",statusBarBottom>0)
+   val menuTop=menu.fetchSemanticsNode().boundsInWindow.top
+   assertTrue("Menu starts at $menuTop px, behind the status bar ending at $statusBarBottom px",menuTop>=statusBarBottom)
+   val drawerAction=compose.onNode(hasText("New conversation") and hasClickAction())
+   drawerAction.assertIsNotDisplayed()
+   menu.performTouchInput { click() }
+   drawerAction.assertIsDisplayed()
+  }
  }
  @Test fun testSavedKeyButtonUsesActualCheckEndpoint() {
   Fixture().use { f ->
@@ -93,11 +120,11 @@ class ControllerUiRegressionTest {
    compose.onNode(hasText("Saved account",substring=true) and hasText("This can’t be undone.",substring=true)).assertExists()
    compose.onNodeWithText("This can’t be undone.",substring=true).assertExists()
    compose.onNodeWithText("Cancel").performClick()
-   assertFalse(f.requests.any { it.method=="POST" })
+   assertTrue(f.actionPosts.isEmpty())
    f.click("Use a reset")
    compose.onNodeWithText("Use reset").performClick()
    compose.waitUntil(10000) { !f.controller.state.value.busy }
-   val request=f.requests.single { it.method=="POST" }
+   val request=f.actionPosts.single()
    assertEquals("/api/usage/resets/consume",request.path)
    val body=parseObject(request.body.clone().readUtf8())
    java.util.UUID.fromString(body.text("attempt_id"))
@@ -118,7 +145,7 @@ class ControllerUiRegressionTest {
    compose.onNodeWithTag("settings-scroll").performScrollToNode(hasText("Use a reset"))
    compose.onNodeWithText("Use a reset").assertIsNotEnabled()
    compose.onNodeWithText("Could not verify the reset.",substring=true).assertExists()
-   assertEquals(1,f.requests.count { it.method=="POST" })
+   assertEquals(listOf("/api/usage/resets/consume"),f.actionPosts.map { it.path })
   }
  }
 }
