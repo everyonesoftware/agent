@@ -94,7 +94,7 @@ try {
   assert.equal(initial.body.settings.budget.reserved,0);
   assert.equal((await api('/api/research')).body.search_available,false,'A shared environment key must not enable per-user search');
   assert.equal((await api('/__fixture/state')).body.search_calls,0,'Opening Settings must not send a Brave query');
-  assert.ok(await js("document.querySelector('#settings-panel .settings-card').id==='pwa-updates'"),'Web app updates must remain first');
+  assert.ok(await js("document.querySelector('#settings-panel .settings-card h2').id==='current-version'"),'Current version must remain first');
   await settingsCardInView(); await screenshot('agent-brave-settings-real-setup-desktop');
   pass('Production Settings loads owner-scoped metadata without a Brave request or environment fallback');
 

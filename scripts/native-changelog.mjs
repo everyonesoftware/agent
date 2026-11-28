@@ -14,6 +14,7 @@ function isRelevant(platform,paths) {
 const nonWindowsFiles=new Set([
  'page.go','page_test.go','pwa.go','pwa_test.go','pwa_updates.go',
  'tests/pwa-browser.mjs','tests/pwa-updates.mjs',
+ 'web_assets_test.go','tests/web-retirement-browser.mjs',
  'Dockerfile','.dockerignore','compose.yaml',
 ]);
 function isWindowsRelevant(git,{sha,subject}) {

@@ -48,54 +48,28 @@ Stop with `docker compose down`.
 
 Compose probes the public `/healthz` endpoint using `/agent healthz` every 30 seconds. The image also retains `/everyoneagent` as a compatibility alias for existing health checks. The command uses the container's `PORT` (default `8080`), requests the loopback endpoint with a three-second timeout, and exits successfully only for HTTP 200 without following redirects. It does not initialize storage or contact a model provider. This is a web-server liveness check, not a database or ChatGPT readiness check. Docker marks the container unhealthy after three consecutive failures; the restart policy does not restart a container solely because it is unhealthy.
 
-## Install Agent as a web app
+## Agent in the browser
 
 Agent is a single-page application (SPA): chat and Settings switch views without
 loading another document, and Settings participates in browser Back/Forward
-navigation. PWA installation adds an optional standalone window; it does not
-replace that single-page navigation.
+navigation. The web client needs a connection to the Agent server and no longer
+offers PWA installation or an offline page.
 
-Agent can run in a standalone app window using the browser's **Install app** or
-**Add to Home Screen** action. Use HTTPS (including a trusted Tailscale Serve
-address), or localhost on the host computer. A plain HTTP address on another
-device does not enable service workers. Installation does not change the existing
-local account, server storage, network access, or device-code ChatGPT sign-in.
+**Settings → Current version** shows the build that served the open page. It
+does not check for updates. After deploying a new server build, finish any active
+requests or drafts before refreshing the browser yourself. Refreshing does not
+update the server. The existing `/version` and `/version.json` endpoints remain
+available for compatibility; Settings does not request either one.
 
-In **Settings → Web app updates**, select **Check for updates** to compare the
-running page with the deployed server. An available update offers an explicit
-update/reload action or **Later**. Agent does not automatically reload an active
-session; finish active requests first, and review the unsaved-work confirmation
-before applying. The browser may download a new worker in the background, but it
-does not replace an active worker until approved (or all old app windows close).
-This updates browser code from the already-deployed server; it does not pull an
-image, restart Docker, or update the server deployment.
+Returning browsers retire the old worker when they obtain the replacement at
+`/sw.js`. It removes only Agent's legacy offline caches and unregisters itself
+without reloading open tabs. This cannot happen while the browser is offline,
+and existing desktop or home-screen shortcuts are not removed remotely.
 
-Offline support is intentionally limited to a public disconnected page with a
-keyboard-accessible retry link. The service worker caches only `/offline.html`,
-never the app shell, conversations, account details, API responses, credentials,
-or mutations. Requests are not queued or replayed. Reconnect to use chat and
-account management. API/auth/version/health navigations never receive the
-disconnected-page fallback. Cache cleanup only removes Agent's own old offline
-caches, leaving other applications' caches intact.
-
-The public `/version.json` endpoint exposes string `version` and `buildId` fields.
-The build ID is a SHA-256 content fingerprint covering the release version,
-embedded page, update script, manifest, worker, offline page, and icons, so code
-changes are detectable even when the release label is unchanged. Root HTML uses
-`Cache-Control: no-store`; PWA metadata, worker, script, offline page, and icons
-use `no-cache` revalidation. All assets are embedded in the Go executable; the
-existing Docker packaging needs no additional runtime asset directory.
-
-Web app verification runs in the container publishing workflow before publishing:
-`go test ./...`, `go vet ./...`, `node tests/pwa-updates.mjs`, and
-`node tests/ui.mjs`. The real production-server browser check builds two release
-versions and runs `node tests/pwa-browser.mjs <first-executable> <second-executable>`.
-It creates isolated temporary account storage and a non-incognito Chromium
-profile, checks installability and responsive Settings, takes the server offline,
-and swaps builds to verify manual update/reload. Set `UI_BROWSER` to a Chromium
-executable when it is not found automatically; optionally set `UI_SCREENSHOTS`
-to an existing directory to save browser evidence. No production credentials or
-account storage are used.
+The publication workflow runs the production router tests and
+`node tests/web-retirement-browser.mjs <legacy-executable> <candidate-executable>`
+in pinned Chromium. The browser test uses disposable accounts and checks both
+fresh visits and retirement in two open tabs at desktop and phone widths.
 
 ### Reproducible browser verification
 
@@ -112,8 +86,8 @@ or automatic fallback to a different installed browser in this CI job.
 
 An initial real-browser preflight verifies startup, the CDP endpoint, and the exact
 browser version before app assertions run. The existing UI, Memory, Inspector,
-research, and PWA suites remain required publication gates, using their existing
-real-browser assertions. The full production-server suites use isolated SQLite
+research, and web retirement suites remain required real-browser publication
+gates. The full production-server suites use isolated SQLite
 accounts and fixture upstreams, not production credentials or live model inference.
 
 All browser suites share `tests/browser-launcher.mjs`: it reports the executable
@@ -562,7 +536,7 @@ data deletion is required to use a bind mount with the same existing data.
 ## Interface and development checks
 
 The interface is branded **Agent**, with the **Classic ring** icon: a charcoal
-circle inside a sage rounded square. Web, PWA, Android, and Windows share this
+circle inside a sage rounded square. Web, Android, and Windows share this
 artwork. Run `node scripts/generate-branding.mjs` to regenerate the SVG, PNGs,
 and Windows ICO, or add `--check` to verify the generated artwork is current.
 Existing database, session cookie, model preference, and Compose

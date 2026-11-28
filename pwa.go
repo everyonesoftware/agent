@@ -7,20 +7,18 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"strings"
 )
 
-//go:embed pwa
+// The old 512px PNG remains a native build input only; don't embed or serve it.
+//go:embed pwa/sw.js pwa/icons/agent.svg
 var pwaAssets embed.FS
 
-const pwaManifest = `{"id":"/","name":"Agent","short_name":"Agent","start_url":"/","scope":"/","display":"standalone","background_color":"#202322","theme_color":"#202322","icons":[{"src":"/icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},{"src":"/icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"}]}`
-
-// appBuildID fingerprints source templates, not their token-expanded output, to
-// avoid a circular worker hash. WalkDir gives deterministic asset ordering.
+// Keep content-based build metadata for callers of the existing /version.json.
+// The web UI renders its version directly and does not query this endpoint.
 func appBuildID() string {
 	// JSON encodes byte slices as base64, preserving arbitrary PNG bytes rather
 	// than replacing non-UTF-8 bytes as it would for strings.
-	parts := [][]byte{[]byte(version), []byte(homePage), []byte(pwaUpdateScript), []byte(pwaManifest)}
+	parts := [][]byte{[]byte(version), []byte(homePage)}
 	err := fs.WalkDir(pwaAssets, "pwa", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -45,7 +43,7 @@ func appBuildID() string {
 	return fmt.Sprintf("%x", sha256.Sum256(encoded))
 }
 
-func registerPWARoutes(mux *http.ServeMux) {
+func registerWebAssetRoutes(mux *http.ServeMux) {
 	buildID := appBuildID()
 	serve := func(path, contentType string, body []byte) {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
@@ -57,8 +55,7 @@ func registerPWARoutes(mux *http.ServeMux) {
 			}
 		})
 	}
-	serve("/manifest.webmanifest", "application/manifest+json; charset=utf-8", []byte(pwaManifest))
-	serve("/pwa-updates.js", "text/javascript; charset=utf-8", []byte(pwaUpdateScript))
+
 	metadata, err := json.Marshal(struct {
 		Version string `json:"version"`
 		BuildID string `json:"buildId"`
@@ -68,20 +65,14 @@ func registerPWARoutes(mux *http.ServeMux) {
 	}
 	serve("/version.json", "application/json; charset=utf-8", metadata)
 	for path, contentType := range map[string]string{
-		"/offline.html":               "text/html; charset=utf-8",
-		"/sw.js":                      "text/javascript; charset=utf-8",
-		"/icons/icon-192.png":         "image/png",
-		"/icons/icon-512.png":         "image/png",
-		"/icons/agent.svg":            "image/svg+xml",
-		"/icons/apple-touch-icon.png": "image/png",
+		"/sw.js":           "text/javascript; charset=utf-8",
+		"/icons/agent.svg": "image/svg+xml",
 	} {
 		body, err := pwaAssets.ReadFile("pwa" + path)
 		if err != nil {
 			panic(err)
 		}
-		if path == "/sw.js" {
-			body = []byte(strings.ReplaceAll(string(body), "{{APP_BUILD_ID}}", buildID))
-		}
+
 		serve(path, contentType, body)
 	}
 }

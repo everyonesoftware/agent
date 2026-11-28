@@ -40,7 +40,7 @@ func newServerWithResearchWebFactory(factory func(string) *researchWeb) http.Han
 	apiProvider := newModelProviderFromEnv()
 	mux := http.NewServeMux()
 	var usage *usageService
-	registerPWARoutes(mux)
+	registerWebAssetRoutes(mux)
 	dataDir := strings.TrimSpace(os.Getenv("APP_DATA_DIR"))
 	if dataDir == "" {
 		dataDir = strings.TrimSpace(os.Getenv("SIWC_DATA_DIR"))
@@ -103,7 +103,7 @@ func newServerWithResearchWebFactory(factory func(string) *researchWeb) http.Han
 		if r.Method == http.MethodHead {
 			return
 		}
-		_, _ = fmt.Fprint(w, strings.NewReplacer("{{APP_VERSION}}", html.EscapeString(version), "{{APP_BUILD_ID}}", appBuildID()).Replace(homePage))
+		_, _ = fmt.Fprint(w, strings.ReplaceAll(homePage, "{{APP_VERSION}}", html.EscapeString(version)))
 	})
 	return &applicationServer{Handler: mux, usage: usage}
 }

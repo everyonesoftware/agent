@@ -23,6 +23,26 @@ test('real Git publication baselines retain Android after README/control-plane e
   } finally { rmSync(root,{recursive:true,force:true}); }
 });
 const releaseWorkflow=readFileSync(new URL('../.github/workflows/publish-image.yml',import.meta.url),'utf8');
+test('real Git retirement of browser-only install files does not select native packages',()=>{
+  const root=mkdtempSync(join(tmpdir(),'agent-select-web-retirement-'));
+  const git=(...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8'}).trim();
+  const write=(path,value)=>{mkdirSync(dirname(join(root,path)),{recursive:true});writeFileSync(join(root,path),value);};
+  const commit=()=>{git('add','-A');git('-c','user.name=Test','-c','user.email=test@example.test','commit','-qm','fixture');return git('rev-parse','HEAD');};
+  try {
+    git('init','-q');
+    const retired=['pwa/icons/apple-touch-icon.png','pwa/icons/icon-192.png','pwa/offline.html'];
+    for(const path of [...retired,'pwa/sw.js','pwa.go','scripts/generate-branding.mjs','pwa/icons/icon-512.png']) write(path,'original');
+    const baseline=commit();
+    for(const path of retired) rmSync(join(root,path));
+    for(const path of ['pwa/sw.js','pwa.go','scripts/generate-branding.mjs']) write(path,'retirement');
+    commit();
+    for(const platform of ['android','windows','container']) assert.equal(decide({root,platform,baseline}).build,platform==='container',platform);
+    assert.deepEqual(affected(['pwa/icons/icon-512.png']),['android','windows','container']);
+    assert.deepEqual(affected(['apps/android/app/src/main/res/drawable-nodpi/agent_icon.png']),['android']);
+    assert.deepEqual(affected(['apps/windows/Agent.App/Assets/Agent.png']),['windows']);
+    assert.deepEqual(affected(['pwa/unknown-artifact']),['android','windows','container']);
+  } finally {rmSync(root,{recursive:true,force:true});}
+});
 for(const [name,from,to,build] of [
   ['version producer','git rev-list --count HEAD','git rev-list --first-parent --count HEAD',true],
   ['version output wiring','version: ${{ steps.version.outputs.value }}','version: ${{ steps.version.outputs.other }}',true],

@@ -27,7 +27,7 @@ test('release CI provisions and checks a controlled browser before app tests wit
   assert.match(verify, /npm ci --prefix tests\/browser-tools --ignore-scripts/);
   assert.match(verify, /node tests\/browser-tools\/install\.mjs/);
   assert.ok(verify.indexOf('node tests/browser-tools/preflight.mjs') < verify.indexOf('node tests/ui.mjs'));
-  for (const gate of ['node tests/ui.mjs','node tests/pwa-updates.mjs','node tests/memory-ui.mjs','TestResearchSettingsBrowser','tests/run-inspector-browser.mjs','tests/memory-browser.mjs','tests/research-browser.mjs','tests/pwa-browser.mjs']) assert.ok(verify.includes(gate), 'required real test gate: ' + gate);
+  for (const gate of ['node tests/ui.mjs','node tests/memory-ui.mjs','TestResearchSettingsBrowser','tests/run-inspector-browser.mjs','tests/memory-browser.mjs','tests/research-browser.mjs','tests/web-retirement-browser.mjs']) assert.ok(verify.includes(gate), 'required real test gate: ' + gate);
   assert.match(verify, /if: failure\(\)/);
   assert.match(verify, /browser-diagnostics/);
   assert.doesNotMatch(verify, /--no-sandbox|continue-on-error/);

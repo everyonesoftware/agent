@@ -2,7 +2,7 @@
 
 ## Product and layout
 
-Agent is a private household chat service with native Android/Windows clients and a server-served web client. Root Go files own the HTTP API, account/session/SQLite state, Codex-managed ChatGPT connections, public-web research and durable allowance/memory history. `page.go` embeds the production web UI. `pwa/` contains only the deliberately limited public offline/install assets.
+Agent is a private household chat service with native Android/Windows clients and a server-served web client. Root Go files own the HTTP API, account/session/SQLite state, Codex-managed ChatGPT connections, public-web research and durable allowance/memory history. `page.go` embeds the production web UI. Web Settings displays the current version only; update-check design is open. `pwa/` retains the shared favicon and a legacy worker retirement script, which new pages must never register.
 
 - `apps/android/`: native Kotlin/Compose client; read its build and validation instructions before edits.
 - `apps/windows/`: native WinUI 3 client and platform-independent C# protocol/update tests; read its build and validation instructions.

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"image/png"
+	"os"
 	"strings"
 	"testing"
 )
@@ -17,15 +18,8 @@ func TestClassicRingArtwork(t *testing.T) {
 			t.Errorf("approved Classic ring geometry missing %s", geometry)
 		}
 	}
-	offline, err := pwaAssets.ReadFile("pwa/offline.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(offline), strings.TrimSpace(string(svg))) || strings.Contains(string(offline), ">e1<") {
-		t.Error("offline page must embed the shared Classic ring without a network dependency")
-	}
-	for _, path := range []string{"pwa/icons/icon-192.png", "pwa/icons/icon-512.png", "pwa/icons/apple-touch-icon.png"} {
-		data, err := pwaAssets.ReadFile(path)
+	for _, path := range []string{"apps/android/app/src/main/res/drawable-nodpi/agent_icon.png", "apps/windows/Agent.App/Assets/Agent.png"} {
+		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}

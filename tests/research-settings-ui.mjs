@@ -8,8 +8,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 const root=new URL('../',import.meta.url);
 const source=await readFile(new URL('page.go',root),'utf8');
-const html=source.slice(source.indexOf('`')+1,source.lastIndexOf('`')).replaceAll('{{APP_VERSION}}','42').replaceAll('{{APP_BUILD_ID}}','fixture');
-const pwa=await readFile(new URL('pwa_updates.go',root),'utf8');
+const html=source.slice(source.indexOf('`')+1,source.lastIndexOf('`')).replaceAll('{{APP_VERSION}}','42');
 const initialBudget={enabled:false,maximum:1000,period:'month',timezone:'UTC',revision:'b1',used:240,reserved:0,tracking_started_at:'2026-11-10T18:00:00Z',start_at:'2026-11-01T00:00:00Z',reset_at:'2026-12-01T00:00:00Z'};
 let settings={budget:{...initialBudget},configured:false,provider:'Brave Search',key_suffix:'',revision:'',verified_at:'',last_checked_at:'',status:'not_configured'};
 let mode='',delay=0,auth=true; const calls=[];
@@ -17,7 +16,7 @@ const server=createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
  const reply=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
  if(url.pathname==='/'){res.end(html);return;}
- if(url.pathname==='/pwa-updates.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(pwa.slice(pwa.indexOf('`')+1,pwa.lastIndexOf('`')));return;}
+
  if(url.pathname.startsWith('/api/research/settings')){
   let payload={}; if(req.method==='POST'){let s='';for await(const c of req)s+=c;payload=JSON.parse(s);}
   calls.push({path:url.pathname,method:req.method,query:url.search,keys:Object.keys(payload),revision:payload.expected_revision,payload});
@@ -42,7 +41,7 @@ const server=createServer(async(req,res)=>{
  if(url.pathname==='/api/auth/profiles'){reply(200,{active_profile_id:'p1',profiles:[{id:'p1',label:'Fixture',connected:true,oauth_selected:true}]});return;}
  if(url.pathname==='/api/models'){reply(200,{models:[{id:'fixture',name:'Fixture'}]});return;}
  if(url.pathname==='/api/conversations'){reply(200,{conversations:[]});return;}
- if(url.pathname==='/version.json'){reply(200,{version:'42',buildId:'fixture'});return;}
+
  if(url.pathname==='/api/usage/status'){reply(200,{state:'unavailable',available:false});return;}
  reply(404,{error:'fixture route'});
 });
@@ -60,6 +59,7 @@ const click=id=>js(`document.getElementById('${id}').click()`);
 const wait=exp=>until(()=>js(`(()=>{try{return !!(${exp})}catch{return false}})()`),exp);
 const fill=()=>js("(()=>{const e=document.querySelector('#research-api-key');e.value='synthetic-fixture-only-1234';e.dispatchEvent(new Event('input',{bubbles:true}));})()");
 const settled=()=>wait("!document.querySelector('#research-key-verify').disabled");
+const researchBusy="(document.querySelector('#research-settings-card').getAttribute('aria-busy')==='true')";
 const ok=(v,m)=>{assert.ok(v,m);console.log('PASS '+m);};
 async function key(key,code=key){const windowsVirtualKeyCode=key==='Escape'?27:key==='Tab'?9:0;await cdp('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode});}
 try{
@@ -76,30 +76,30 @@ try{
  ok(await js("document.querySelector('#research-usage-panel')?.hidden === false && document.querySelector('#research-budget-used').textContent==='240' && !document.querySelector('#research-budget-enabled').checked && document.querySelector('#research-budget-progress').hidden"),'Agent tracking visible without a key and cap off by default');
  const editBudget=async(id,value)=>js(`(()=>{const e=document.getElementById(${JSON.stringify(id)});e.type==='checkbox'?e.checked=${JSON.stringify(value)}:e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
  await editBudget('research-budget-enabled',true);
- ok(await js("window.agentUpdateSafety().unsaved && !document.querySelector('#research-budget-save').disabled && /Unsaved/.test(document.querySelector('#research-budget-feedback').textContent)"),'Cap draft protects update reload');
- delay=200;await click('research-budget-save');await wait('window.agentUpdateSafety().pending');
+ ok(await js("!document.querySelector('#research-budget-save').disabled && /Unsaved/.test(document.querySelector('#research-budget-feedback').textContent)"),'Cap draft enables saving and shows unsaved feedback');
+ delay=200;await click('research-budget-save');await wait(researchBusy);
  ok(await js("document.querySelector('#research-budget-period').disabled"),'Pending cap save disables overlapping edits');
- await wait('!window.agentUpdateSafety().pending');delay=0;
- ok(settings.budget.enabled&&calls.at(-1).payload.expected_budget_revision==='b1'&&calls.at(-1).payload.expected_revision===''&&await js("!window.agentUpdateSafety().unsaved && document.querySelector('#research-budget-progress').getAttribute('aria-valuenow')==='240' && document.querySelector('#research-budget-progress').getAttribute('aria-valuemax')==='1000' && document.querySelector('#research-budget-progress .research-usage-fill').style.width==='24%'"),'Save guards both revisions and progress fills USED toward cap');
+ await wait('!'+researchBusy);delay=0;
+ ok(settings.budget.enabled&&calls.at(-1).payload.expected_budget_revision==='b1'&&calls.at(-1).payload.expected_revision===''&&await js("document.querySelector('#research-budget-save').disabled && document.querySelector('#research-budget-progress').getAttribute('aria-valuenow')==='240' && document.querySelector('#research-budget-progress').getAttribute('aria-valuemax')==='1000' && document.querySelector('#research-budget-progress .research-usage-fill').style.width==='24%'"),'Save guards both revisions and progress fills USED toward cap');
  await editBudget('research-budget-maximum','2000');
- mode='budgetconflict';await click('research-budget-save');await wait('!window.agentUpdateSafety().pending');
- ok(await js("document.querySelector('#research-budget-maximum').value==='2000' && window.agentUpdateSafety().unsaved && /review/i.test(document.querySelector('#research-budget-feedback').textContent)"),'Budget conflict preserves edits for explicit review');
- mode='invalid';await click('research-budget-save');await wait('!window.agentUpdateSafety().pending');
- ok(await js("window.agentUpdateSafety().unsaved && /could not|failed|invalid/i.test(document.querySelector('#research-budget-feedback').textContent)"),'Rejected cap save preserves draft');
- mode='lostack';const capCalls=calls.length;await click('research-budget-save');await wait('!window.agentUpdateSafety().pending');
+ mode='budgetconflict';await click('research-budget-save');await wait('!'+researchBusy);
+ ok(await js("document.querySelector('#research-budget-maximum').value==='2000' && !document.querySelector('#research-budget-save').disabled && /review/i.test(document.querySelector('#research-budget-feedback').textContent)"),'Budget conflict preserves edits for explicit review');
+ mode='invalid';await click('research-budget-save');await wait('!'+researchBusy);
+ ok(await js("document.querySelector('#research-budget-maximum').value==='2000' && /could not|failed|invalid/i.test(document.querySelector('#research-budget-feedback').textContent)"),'Rejected cap save preserves draft');
+ mode='lostack';const capCalls=calls.length;await click('research-budget-save');await wait('!'+researchBusy);
 
- ok(settings.budget.maximum===2000&&calls.slice(capCalls).filter(c=>c.method==='POST').length===1&&await js("!window.agentUpdateSafety().unsaved && /review|acknowledged/i.test(document.querySelector('#research-budget-feedback').textContent)"),'Lost cap acknowledgment reconciles without replay');
- mode='';await editBudget('research-budget-period','day');await editBudget('research-budget-timezone','UTC');await click('research-budget-save');await wait('!window.agentUpdateSafety().pending');
+ ok(settings.budget.maximum===2000&&calls.slice(capCalls).filter(c=>c.method==='POST').length===1&&await js("document.querySelector('#research-budget-save').disabled && /review|acknowledged/i.test(document.querySelector('#research-budget-feedback').textContent)"),'Lost cap acknowledgment reconciles without replay');
+ mode='';await editBudget('research-budget-period','day');await editBudget('research-budget-timezone','UTC');await click('research-budget-save');await wait('!'+researchBusy);
  ok(settings.budget.used===7&&await js("document.querySelector('#research-budget-used').textContent==='7' && /UTC/.test(document.querySelector('#research-budget-reset').textContent)"),'Day selection uses historical server usage and authoritative reset timezone');
  await editBudget('research-budget-maximum','2100');mode='lostackoffline';const unknownCapCalls=calls.length;
- await click('research-budget-save');await wait('!window.agentUpdateSafety().pending');
- ok(await js("!document.querySelector('#research-settings-retry').hidden && window.agentUpdateSafety().unsaved && /outcome unknown/i.test(document.querySelector('#research-key-error').textContent)"),'Unknown cap outcome is visible and recoverable without losing edits');
+ await click('research-budget-save');await wait('!'+researchBusy);
+ ok(await js("!document.querySelector('#research-settings-retry').hidden && document.querySelector('#research-budget-maximum').value==='2100' && /outcome unknown/i.test(document.querySelector('#research-key-error').textContent)"),'Unknown cap outcome is visible and recoverable without losing edits');
  ok(calls.slice(unknownCapCalls).filter(c=>c.method==='POST').length===1,'Unknown cap save never replays automatically');
  mode='';await click('research-settings-retry');await settled();
  ok(await js("document.querySelector('#research-budget-maximum').value==='2100'"),'Explicit metadata retry preserves cap draft');
  await editBudget('research-budget-maximum','2000');
- ok(await js("Array.from(document.querySelectorAll('.settings-content > .settings-card')).map(e=>e.querySelector('h2').textContent).join('|')==='Web app updates|ChatGPT connection|Web research|Memory|Reset password|Sign out'"),'Card order includes Memory and preserves existing settings');
- await fill();await click('research-key-show');ok(await js("document.querySelector('#research-api-key').type==='text' && window.agentUpdateSafety().unsaved"),'Shown candidate remains an unsaved draft');
+ ok(await js("Array.from(document.querySelectorAll('.settings-content > .settings-card')).map(e=>e.querySelector('h2').textContent).join('|')==='Current version: 42|ChatGPT connection|Web research|Memory|Reset password|Sign out'"),'Card order includes Memory and preserves existing settings');
+ await fill();await click('research-key-show');ok(await js("document.querySelector('#research-api-key').type==='text' && document.querySelector('#research-api-key').value.length>0"),'Showing candidate preserves the unsaved value');
  for(const width of [1280,390,320]){
   await cdp('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<600});
   await js("document.querySelector('#research-settings-card').scrollIntoView({block:'start'})");
@@ -117,7 +117,7 @@ try{
  await click('research-key-cancel');ok(await js("document.querySelector('#research-api-key').value==='' && document.activeElement.id==='research-key-replace'"),'Cancel clears draft and restores focus');
  mode='';const checks=calls.length;await click('research-key-check');await wait("!document.querySelector('#research-key-check').disabled");ok(calls.slice(checks).filter(c=>c.method==='POST').length===1,'Test connection sends exactly one check');
  await editBudget('research-budget-maximum','2200');await click('research-key-check');await settled();
- ok(await js("document.querySelector('#research-budget-maximum').value==='2200' && window.agentUpdateSafety().unsaved"),'Connection checks preserve unsaved cap edits and reload protection');
+ ok(await js("document.querySelector('#research-budget-maximum').value==='2200' && !document.querySelector('#research-budget-save').disabled"),'Connection checks preserve unsaved cap edits');
  await click('back-to-chat');await click('settings-button');await settled();
  ok(await js("document.querySelector('#research-budget-maximum').value==='2200' && /Unsaved/.test(document.querySelector('#research-budget-feedback').textContent)"),'Normal metadata rerenders preserve cap edits');
  await editBudget('research-budget-maximum','2100');
@@ -178,18 +178,18 @@ try{
  // A lost acknowledgment plus disconnected reconciliation must never claim Connected.
  mode='lostackoffline';delay=12500;await click('research-key-replace');await fill();const beforeTimeout=calls.length;
  await click('research-key-verify');await wait("!document.querySelector('#research-settings-retry').hidden");
- ok(await js("/unknown/i.test(document.querySelector('#research-settings-badge').textContent) && /outcome unknown/i.test(document.querySelector('#research-key-error').textContent) && !window.agentUpdateSafety().pending"),'Bounded timeout with failed reconciliation shows unknown outcome');
+ ok(await js("/unknown/i.test(document.querySelector('#research-settings-badge').textContent) && /outcome unknown/i.test(document.querySelector('#research-key-error').textContent) && !"+researchBusy),'Bounded timeout with failed reconciliation shows unknown outcome');
  ok(calls.slice(beforeTimeout).filter(c=>c.method==='POST').length===1,'Ambiguous mutation is never automatically replayed');
  mode='';delay=0;await click('research-settings-retry');await wait("!document.querySelector('#research-key-replace').disabled && !document.querySelector('#research-key-saved').hidden");
  const beforeReload=calls.length;await cdp('Page.reload');await wait("!document.querySelector('#research-key-saved').hidden && !document.querySelector('#research-key-replace').disabled");
  ok(calls.slice(beforeReload).length===1&&calls.at(-1).method==='GET','Page refresh loads saved metadata without a Brave test');
  await click('research-key-replace');await fill();await click('back-to-chat');ok(await js("document.querySelector('#research-api-key').value===''") ,'Leaving Settings clears candidate');
  await click('settings-button');await wait("!document.querySelector('#research-key-remove').disabled");
- mode='';delay=350;await click('research-key-remove');await click('research-key-remove-confirm');await wait("window.agentUpdateSafety().pending");ok(await js("document.querySelector('#research-key-check').disabled"),'Inflight mutation blocks overlapping controls and reload');
+ mode='';delay=350;await click('research-key-remove');await click('research-key-remove-confirm');await wait(researchBusy);ok(await js("document.querySelector('#research-key-check').disabled"),'Inflight mutation blocks overlapping controls');
  await wait("!document.querySelector('#research-key-form').hidden && !document.querySelector('#research-key-verify').disabled");ok(!settings.configured&&await js("!document.querySelector('#research-usage-panel').hidden && document.querySelector('#research-budget-provider').hidden && !document.querySelector('#research-usage-windows').textContent && document.querySelector('#research-budget-used').textContent==='7'"),'Confirmed removal clears provider snapshot but preserves Agent tracking');delay=0;
- mode='http503ack';await fill();await click('research-key-verify');await wait("!window.agentUpdateSafety().pending");
+ mode='http503ack';await fill();await click('research-key-verify');await wait('!'+researchBusy);
  ok(settings.configured && await js("!document.querySelector('#research-key-saved').hidden && document.querySelector('#research-api-key').value===''") ,'HTTP 503 without authoritative metadata reconciles a committed save');
- await click('research-key-remove');await click('research-key-remove-confirm');await wait("!window.agentUpdateSafety().pending");
+ await click('research-key-remove');await click('research-key-remove-confirm');await wait('!'+researchBusy);
  ok(!settings.configured && await js("!document.querySelector('#research-key-form').hidden && document.querySelector('#research-key-saved').hidden"),'HTTP 503 without authoritative metadata reconciles a committed removal');
  mode='';
  await fill();await click('logout-button');await wait("!document.querySelector('#auth-gate').hidden");ok(await js("document.querySelector('#research-api-key').value===''") ,'Sign out clears candidate');

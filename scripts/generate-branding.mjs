@@ -57,9 +57,7 @@ function png(size) {
 const large = png(512);
 const outputs = new Map([
  ['pwa/icons/agent.svg', Buffer.from(svg)],
- ['pwa/icons/icon-192.png', png(192)],
- ['pwa/icons/icon-512.png', large],
- ['pwa/icons/apple-touch-icon.png', png(180)],
+ ['pwa/icons/icon-512.png', large], // Native build input, not a served web asset.
  ['apps/android/app/src/main/res/drawable-nodpi/agent_icon.png', large],
  ['apps/windows/Agent.App/Assets/Agent.png', large],
 ]);
@@ -77,4 +75,4 @@ if (check) {
   if (!readFileSync(join(temporary, 'Agent.ico')).equals(readFileSync(new URL('apps/windows/Agent.App/Assets/Agent.ico', root)))) throw new Error('Stale Classic ring Windows ICO');
  } finally { rmSync(temporary, { recursive: true, force: true }); }
 } else execFileSync(process.execPath, [windowsGenerator], { stdio: 'inherit' });
-console.log(`${check ? 'Verified' : 'Generated'} Classic ring SVG, web/PWA, Android and Windows artwork.`);
+console.log(`${check ? 'Verified' : 'Generated'} Classic ring web, Android and Windows artwork.`);

@@ -78,9 +78,6 @@ jobs:
       - name: Verify sandbox-enabled browser startup and pinned CDP version
         run: node tests/browser-tools/preflight.mjs
 
-      - name: Test web app update lifecycle
-        run: node tests/pwa-updates.mjs
-
       - name: Test browser UI
         run: node tests/ui.mjs
 
@@ -100,24 +97,27 @@ jobs:
       - name: Verify private Brave settings and research integration
         run: AGENT_SETTINGS_BROWSER=1 go test -run '^TestResearchSettingsBrowser$' -count=1 -v .
 
-      - name: Build two production versions for PWA verification
+      - name: Build the production server and pinned pre-retirement fixture
         run: |
-          go build -ldflags="-X main.version=pwa-test-a" -o "$RUNNER_TEMP/agent-pwa-a" .
-          go build -ldflags="-X main.version=pwa-test-b" -o "$RUNNER_TEMP/agent-pwa-b" .
+          go build -ldflags="-X main.version=web-browser-test" -o "$RUNNER_TEMP/agent-browser" .
+          # Use the actual shipped worker and page, not a simulated lifecycle.
+          legacy_dir=$(mktemp -d)
+          git archive 0507a0fa5521dfddf268bf1969124543448c6208 | tar -xf - -C "$legacy_dir"
+          (cd "$legacy_dir" && go build -ldflags="-X main.version=web-browser-test" -o "$RUNNER_TEMP/agent-legacy-pwa" .)
 
       - name: Verify Run Inspector against the production server
-        run: node tests/run-inspector-browser.mjs "$RUNNER_TEMP/agent-pwa-a"
+        run: node tests/run-inspector-browser.mjs "$RUNNER_TEMP/agent-browser"
 
       - name: Verify account memory against the production server
         env:
           MEMORY_SCRATCH: ${{ runner.temp }}/agent-memory
-        run: node tests/memory-browser.mjs "$RUNNER_TEMP/agent-pwa-a"
+        run: node tests/memory-browser.mjs "$RUNNER_TEMP/agent-browser"
 
       - name: Verify task-scoped research consent against the production server
-        run: node tests/research-browser.mjs "$RUNNER_TEMP/agent-pwa-a"
+        run: node tests/research-browser.mjs "$RUNNER_TEMP/agent-browser"
 
-      - name: Verify installability, offline privacy, and explicit updates
-        run: node tests/pwa-browser.mjs "$RUNNER_TEMP/agent-pwa-a" "$RUNNER_TEMP/agent-pwa-b"
+      - name: Verify current version display and legacy service worker retirement
+        run: node tests/web-retirement-browser.mjs "$RUNNER_TEMP/agent-legacy-pwa" "$RUNNER_TEMP/agent-browser"
 
       - name: Test native publication, real Git selection, changelog and download table contracts
         run: node --test tests/native-*.test.mjs tests/current-downloads.test.mjs

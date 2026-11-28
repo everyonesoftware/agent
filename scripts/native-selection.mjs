@@ -4,14 +4,18 @@ import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 export const platforms = ['android','windows','container'];
-const controls = new Set(['scripts/native-selection.mjs','scripts/native-release.mjs','scripts/current-downloads.mjs','scripts/native-changelog.mjs']);
+// The branding generator writes checked-in assets; select releases by the
+// changed asset bytes. The separate Windows packaging generator remains an input.
+const controls = new Set(['scripts/native-selection.mjs','scripts/native-release.mjs','scripts/current-downloads.mjs','scripts/native-changelog.mjs','scripts/generate-branding.mjs']);
+// Include retired install files so comparisons to old publications see removals.
+const webInstallAssets = new Set(['pwa/sw.js','pwa/offline.html','pwa/icons/icon-192.png','pwa/icons/apple-touch-icon.png']);
 export function affected(paths) {
   const selected = new Set();
   for(const path of paths) {
     if(path.startsWith('docs/') || /(?:^|\/)(?:README|AGENTS|RELEASING|VALIDATION)\.md$/.test(path) || controls.has(path) || /^tests\/native-.*\.test\.mjs$/.test(path) || path === 'tests/current-downloads.test.mjs' || path === '.gitignore') continue;
     if(path.startsWith('apps/android/')) selected.add('android');
     else if(path.startsWith('apps/windows/') || /^scripts\/(?:windows-build|test-windows-installer)\.ps1$/.test(path)) selected.add('windows');
-    else if(path.endsWith('.go') || ['go.mod','go.sum','Dockerfile','.dockerignore','docker-compose.yml','compose.yml','compose.yaml','scripts/install-codex.sh'].includes(path) || path.startsWith('assets/') || path.startsWith('tests/') || path.startsWith('scripts/publish-notification')) selected.add('container');
+    else if(path.endsWith('.go') || webInstallAssets.has(path) || ['go.mod','go.sum','Dockerfile','.dockerignore','docker-compose.yml','compose.yml','compose.yaml','scripts/install-codex.sh'].includes(path) || path.startsWith('assets/') || path.startsWith('tests/') || path.startsWith('scripts/publish-notification')) selected.add('container');
     else platforms.forEach(p=>selected.add(p));
   }
   return platforms.filter(p=>selected.has(p));

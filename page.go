@@ -7,14 +7,8 @@ const homePage = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="app-version" content="{{APP_VERSION}}">
-  <meta name="app-build-id" content="{{APP_BUILD_ID}}">
   <meta name="theme-color" content="#202322">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Agent">
-  <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="/icons/agent.svg">
-  <script src="/pwa-updates.js" defer></script>
   <title>Agent</title>
   <style>
     :root { color-scheme: dark; font: 14px/1.6 'Segoe UI', Arial, sans-serif; color: #e1e6e2; background: #202322; --muted: #a0aaa3; --line: #333936; --accent: #b4d6a3; --field: #252a27; }
@@ -562,15 +556,8 @@ const homePage = `<!doctype html>
       <div class="settings-content">
         <button class="reset" id="back-to-chat" type="button">← Back to conversation</button>
         <p>Manage your connections, account, and security.</p>
-        <section class="settings-card" id="pwa-updates" aria-labelledby="pwa-title">
-          <h2 id="pwa-title">Web app updates</h2>
-          <p id="pwa-version">Current version: {{APP_VERSION}}</p>
-          <p id="pwa-status" role="status" aria-live="polite">Updates are applied only when you choose to reload.</p>
-          <div class="provider-actions">
-            <button class="reset" id="pwa-check" type="button">Check for updates</button>
-            <button class="send" id="pwa-apply" type="button" hidden>Update and reload</button>
-            <button class="reset" id="pwa-later" type="button" hidden>Later</button>
-          </div>
+        <section class="settings-card" aria-labelledby="current-version">
+          <h2 id="current-version">Current version: {{APP_VERSION}}</h2>
         </section>
         <section class="settings-card" aria-labelledby="connection-title">
           <div class="connection-heading"><h2 id="connection-title">ChatGPT connection</h2><button class="connection-refresh" id="check-chatgpt" type="button" title="Refresh connection status" aria-label="Refresh ChatGPT connection status" aria-busy="true"><span class="connection-badge off" id="connection-badge">Checking…</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 6.1A8 8 0 0 1 20 12M4 12a8 8 0 0 0 13.9 5.9"/></svg></button></div>
@@ -1528,16 +1515,7 @@ const homePage = `<!doctype html>
       const resetEl = id => document.getElementById(id);
       const resetDialog = resetEl('reset-dialog'), resetLauncher = resetEl('use-reset');
       let resetTarget = null, resetOperation = null;
-      // BEGIN update reload safety
-      // Only booleans and a revision leave this closure; drafts/passwords stay in memory.
-      let updateDraftRevision = 0;
-      document.addEventListener('input', () => { ++updateDraftRevision; });
-      window.agentUpdateSafety = () => ({
-        pending: busy || loadingConversation || passwordBusy || authBusy || connectionBusy || connectionSubmitting || usageBusy || Boolean(resetOperation) || deviceBusy || Boolean(deviceLogin) || searchBusy || memoryBusy || memorySuggestionBusy,
-        unsaved: Boolean(memorySuggestionState || !memoryEl('form').hidden || searchBudgetDirty() || searchKey.value || input.value || Array.from(document.querySelectorAll('input[type="password"], input[autocomplete="current-password"], input[autocomplete="new-password"]')).some(field => field.value) || document.querySelector('dialog[open]')),
-        revision: updateDraftRevision,
-      });
-      // END update reload safety
+
       function stopUsage(preserve = false) {
         ++usageEpoch;
         usageController?.abort(); usageController=null;
@@ -1993,7 +1971,7 @@ const homePage = `<!doctype html>
         searchKey.value = ''; searchKey.type = 'password';
         searchEl('research-key-show').textContent = 'Show';
         searchEl('research-key-show').setAttribute('aria-pressed', 'false');
-        searchEditing = false; ++updateDraftRevision;
+        searchEditing = false;
       }
       function searchUsageNode(tag, text, className) {
         const node = document.createElement(tag);
