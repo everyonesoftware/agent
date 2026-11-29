@@ -20,6 +20,34 @@ foreach ($source in Get-ChildItem -LiteralPath (Join-Path $root 'apps/windows/Ag
     }
 }
 Write-Output 'PASS runtime XAML XML and all typed native control lookups'
+$namespaces = [Xml.XmlNamespaceManager]::new($shell.NameTable)
+$namespaces.AddNamespace('x', 'http://schemas.microsoft.com/winfx/2006/xaml')
+$view = $shell.SelectSingleNode('//*[@x:Name="SettingsView"]', $namespaces)
+$viewport = $view.SelectSingleNode('./*')
+if ($viewport.LocalName -cne 'Grid' -or $viewport.HasAttribute('MaxWidth') -or
+    $view.GetAttribute('HorizontalScrollMode') -cne 'Disabled' -or
+    $view.GetAttribute('HorizontalScrollBarVisibility') -cne 'Disabled' -or
+    $view.GetAttribute('HorizontalContentAlignment') -cne 'Stretch') { throw 'Settings must use a stretched, vertical-only viewport' }
+$column = $viewport.SelectSingleNode('./*[@x:Name="SettingsColumn"]', $namespaces)
+if ($column.GetAttribute('MaxWidth') -cne '648') { throw 'Settings lost its page-owned width cap' }
+$hosts = @($column.SelectNodes('./*/*[@x:Name and not(@x:Name="ChangelogStaging")]', $namespaces))
+$expected = @('UpdatesSection','ConnectionSection','ChatGPTSection','ResearchSection','MemorySection','PasswordSection','SignOutSection')
+if (($hosts | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') }) -join ',' -cne ($expected -join ',')) {
+    throw 'Shared Settings card hosts missing or out of order'
+}
+foreach ($hostNode in $hosts) {
+    if ($hostNode.LocalName -cne 'ContentControl' -or $hostNode.GetAttribute('IsTabStop') -cne 'False' -or
+        $hostNode.GetAttribute('HorizontalContentAlignment') -cne 'Stretch') { throw 'Settings card host must stretch without adding a tab stop' }
+}
+if ($hosts[0].SelectNodes('./*').Count -ne 0) { throw 'Shared update panel must not be wrapped in another card' }
+foreach ($hostNode in ($hosts | Select-Object -Skip 1)) {
+    $slots = $hostNode.SelectSingleNode('./*')
+    $children = $slots.SelectNodes('./*')
+    if ($slots.LocalName -cne 'StackPanel' -or $children.Count -ne 2 -or $children[1].LocalName -cne 'StackPanel') {
+        throw 'Expected a header and a body in each Settings card staging host'
+    }
+}
+Write-Output 'PASS shared Settings hosts, section order, width and slots'
 $tokens = $null; $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'scripts/windows-build.ps1'),[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw ($errors -join "`n") }

@@ -21,7 +21,9 @@ test('the signed-in shell has the web welcome, searchable history and compact ac
   assert.ok(footer, 'missing account footer');
   for (const name of ['SignedInAs', 'AccountInitial', 'SettingsNav']) assert.ok(footer.includes(`x:Name="${name}"`), name);
   assert.doesNotMatch(footer, /Your account|SidebarVersion/);
-  assert.match(shell, /x:Name="UpdatesSection"[\s\S]*?<TextBlock x:Name="InstalledVersion"/);
+  assert.match(shell, /<ContentControl x:Name="UpdatesSection"[^>]*\/>/);
+  const settings = fs.readFileSync(new URL('MainWindow.Settings.cs', app), 'utf8');
+  assert.match(settings, /new WindowsUpdatesPanel\("Agent", installedVersion\)/);
   assert.doesNotMatch(shell, /x:Name="ChatNav"/);
 });
 

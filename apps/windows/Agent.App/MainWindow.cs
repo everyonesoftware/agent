@@ -25,17 +25,16 @@ public sealed partial class MainWindow:Window
     private JsonNode? usage,researchSettings,device;
     private ContentDialog? currentDialog;
     private readonly WindowsUpdateController updates;
-    private Version? renderedOffer;
-    private ReleaseNotes? renderedNotes;
     private static readonly SolidColorBrush Sage=new(Color.FromArgb(255,180,214,163));
-    private T C<T>(string name) where T:class => (T)root.FindName(name);
+    private T C<T>(string name) where T:class => (T)(settingsControls.TryGetValue(name, out var control) ? control : root.FindName(name));
     private static TextBlock Text(string value,double size=14)=>new(){Text=value,FontSize=size,TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true};
     private AgentClient Need()=>client??throw new AgentException("Sign in to your Agent server first.");
     private bool IsCurrentSession(AgentClient captured,long epoch)=>!closed&&client==captured&&epoch==accountEpoch;
     public MainWindow()
     {
         using var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Agent.App.Shell.xaml")!;using var reader=new StreamReader(stream);
-        root=(Grid)XamlReader.Load(reader.ReadToEnd());Content=root;Title="Agent";
+        string markup = reader.ReadToEnd();
+        root=(Grid)XamlReader.Load(markup);Content=root;Title="Agent";
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory,"Assets","Agent.ico"));
         var brandImage=new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"Assets","Agent.png")));
         foreach(string name in new[]{"AppIcon","SignInIcon"})C<Image>(name).Source=brandImage;
@@ -44,9 +43,9 @@ public sealed partial class MainWindow:Window
         AppWindow.TitleBar.ButtonInactiveBackgroundColor=Color.FromArgb(255,24,27,26);AppWindow.TitleBar.ButtonInactiveForegroundColor=Color.FromArgb(255,163,174,166);
         string? informationalVersion=Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         updates=new(new WindowsUpdateBackend(informationalVersion ?? ""),PreserveSessionAsync);
+        updatesPanel = BuildSettingsCards(markup, informationalVersion?.Split('+')[0] ?? "Unknown");
+        RenderUpdates(updates.Status);
         updates.Changed+=status=>DispatcherQueue.TryEnqueue(()=>RenderUpdates(status));
-        string installed=informationalVersion?.Split('+')[0]??"Unknown";
-        C<TextBlock>("InstalledVersion").Text="Current Version: "+installed;
 
         Hook("Login",()=>LoginAsync(false));Hook("Register",()=>LoginAsync(true));
         Hook("NewChat",()=>{chat.Reset();C<TextBox>("Composer").Text="";C<CheckBox>("ResearchToggle").IsChecked=false;RenderMessages();UpdateActiveConversation();ShowSettings(false);return Task.CompletedTask;});
@@ -74,8 +73,6 @@ public sealed partial class MainWindow:Window
         C<ToggleSwitch>("MemoryEnabled").Toggled+=async(_,_)=>{if(!rendering&&!busy)await GuardAsync(async()=>{accountView.Require(SettingsSection.Memory);await Need().PutAsync("/api/memory-settings",new{enabled=C<ToggleSwitch>("MemoryEnabled").IsOn},accountLifetime.Token);await RefreshMemoryAsync();});};
         Hook("AddMemory",()=>EditMemoryAsync(null));Hook("ExportMemory",ExportMemoryAsync);Hook("ResetPassword",ResetPasswordAsync);
         Hook("SignOut",SignOutAsync);Hook("ChangeServer",ChangeServerAsync);Hook("TestConnection",async()=>{await Need().GetAsync("/api/auth/me",accountLifetime.Token);Notify("Connected to your Agent server.",false);});
-        Hook("CheckUpdates",updates.CheckAsync,false);Hook("UpdatePrimary",async()=>{if(updates.Status.Phase==WindowsUpdatePhase.Ready)await updates.RestartAsync();else await updates.DownloadAsync();},false);
-        Hook("RetryChangelog",updates.RetryChangelogAsync,false);
         Closed+=(_,_)=>{closed=true;accountLifetime.Cancel();request?.Cancel();client?.Dispose();updates.Dispose();};
         root.Loaded+=async(_,_)=>await GuardAsync(RestoreAsync);
     }

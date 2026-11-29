@@ -6,10 +6,7 @@
   <Style TargetType="PasswordBox"><Setter Property="MinHeight" Value="44"/><Setter Property="Background" Value="#252a27"/></Style>
   <Style TargetType="ComboBox"><Setter Property="MinHeight" Value="44"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="Background" Value="#252a27"/></Style>
   <Style TargetType="Expander"><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style>
-  <Style x:Key="SettingsCard" TargetType="Border">
-   <Setter Property="Background" Value="#252a27"/><Setter Property="BorderBrush" Value="#333936"/>
-   <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="18"/>
-  </Style>
+
   <Style x:Key="SettingsHeading" TargetType="TextBlock">
    <Setter Property="Foreground" Value="#e1e6e2"/><Setter Property="TextWrapping" Value="Wrap"/>
    <Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/>
@@ -68,26 +65,16 @@
   </Grid>
   <ScrollViewer x:Name="SettingsView" Visibility="Collapsed" HorizontalContentAlignment="Stretch"
                 HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+   <Grid>
    <Grid x:Name="SettingsColumn" MaxWidth="648" Padding="20,22,20,40">
     <StackPanel Spacing="16">
      <StackPanel Spacing="10" Margin="0,0,0,2">
       <Button x:Name="SettingsBack" Content="←  Back to conversation" AutomationProperties.Name="Back to conversation"/>
       <TextBlock Text="Manage your connections, account, and security." Foreground="#a3aea6"/>
      </StackPanel>
-     <Border x:Name="UpdatesSection" Style="{StaticResource SettingsCard}">
-      <StackPanel Spacing="10">
-       <Grid ColumnSpacing="10">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <TextBlock x:Name="InstalledVersion" Style="{StaticResource SettingsHeading}" VerticalAlignment="Center"/>
-        <Button x:Name="CheckUpdates" Grid.Column="1" HorizontalAlignment="Right"><TextBlock Text="Check for updates"/></Button>
-       </Grid>
-       <Grid ColumnSpacing="10">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-        <TextBlock x:Name="UpdateTitle" Text="Not checked yet" FontSize="20" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
-        <TextBlock x:Name="OfferedVersion" Grid.Column="1" FontSize="17" VerticalAlignment="Center" TextAlignment="Right" Visibility="Collapsed"/>
-       </Grid>
-       <TextBlock x:Name="UpdateStatus" Foreground="#a3aea6" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
-       <Expander x:Name="WhatsNew" Header="What’s new" IsExpanded="False" Visibility="Collapsed">
+     <ContentControl x:Name="UpdatesSection" IsTabStop="False" HorizontalContentAlignment="Stretch"/>
+     <ContentControl x:Name="ChangelogStaging" IsTabStop="False" Visibility="Collapsed">
+       <Expander x:Name="WhatsNew" Header="What’s new" IsExpanded="False">
         <StackPanel Spacing="10">
          <TextBlock x:Name="ChangelogUnavailable" Text="Changelog unavailable." Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
          <Button x:Name="RetryChangelog" Content="Check again" Visibility="Collapsed"/>
@@ -150,22 +137,21 @@
          </StackPanel>
         </StackPanel>
        </Expander>
-       <ProgressBar x:Name="UpdateProgress" Minimum="0" Maximum="100" Visibility="Collapsed" AutomationProperties.Name="Windows update progress"/>
-       <StackPanel x:Name="UpdateActions" Visibility="Collapsed"><Button x:Name="UpdatePrimary" Content="Download update"/></StackPanel>
-      </StackPanel>
-     </Border>
-     <Border x:Name="ConnectionSection" Style="{StaticResource SettingsCard}">
-      <StackPanel Spacing="10">
+     </ContentControl>
+     <ContentControl x:Name="ConnectionSection" IsTabStop="False" HorizontalContentAlignment="Stretch">
+      <StackPanel>
        <TextBlock Text="Server connection" Style="{StaticResource SettingsHeading}"/>
+       <StackPanel Spacing="10">
        <TextBlock x:Name="ServerDescription" Foreground="#a3aea6" IsTextSelectionEnabled="True"/>
        <StackPanel x:Name="ServerActions" Spacing="8">
         <Button x:Name="TestConnection"><TextBlock Text="Test connection"/></Button>
         <Button x:Name="ChangeServer"><TextBlock Text="Change server"/></Button>
        </StackPanel>
+       </StackPanel>
       </StackPanel>
-     </Border>
-     <Border x:Name="ChatGPTSection" Style="{StaticResource SettingsCard}">
-      <StackPanel Spacing="12">
+     </ContentControl>
+     <ContentControl x:Name="ChatGPTSection" IsTabStop="False" HorizontalContentAlignment="Stretch">
+      <StackPanel>
        <Grid ColumnSpacing="10">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <TextBlock Text="ChatGPT connection" Style="{StaticResource SettingsHeading}" VerticalAlignment="Center"/>
@@ -174,6 +160,7 @@
          <TextBlock x:Name="ConnectionBadge" Text="Unavailable  ↻" FontSize="12"/>
         </Button>
        </Grid>
+       <StackPanel Spacing="12">
        <TextBlock x:Name="ProviderMessage" Foreground="#a3aea6" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
        <ComboBox x:Name="Accounts" Background="#202322" AutomationProperties.Name="Active ChatGPT account" Visibility="Collapsed"/>
        <StackPanel x:Name="AccountActions" Spacing="8">
@@ -227,11 +214,13 @@
          </Expander>
         </StackPanel>
        </Border>
+       </StackPanel>
       </StackPanel>
-     </Border>
-     <Border x:Name="ResearchSection" Style="{StaticResource SettingsCard}">
-      <StackPanel Spacing="10">
+     </ContentControl>
+     <ContentControl x:Name="ResearchSection" IsTabStop="False" HorizontalContentAlignment="Stretch">
+      <StackPanel>
        <TextBlock Text="Web research" Style="{StaticResource SettingsHeading}"/>
+       <StackPanel Spacing="10">
        <TextBlock x:Name="ResearchStatus" Foreground="#a3aea6"/>
        <TextBlock Text="Use your own Brave Search key. Each research task still needs your explicit permission." Foreground="#a3aea6"/>
        <PasswordBox x:Name="BraveKey" Header="Brave Search API key" Background="#202322"/>
@@ -250,37 +239,45 @@
         </StackPanel>
        </Expander>
        <Button x:Name="ResearchHistory"><TextBlock Text="View search usage history"/></Button>
+       </StackPanel>
       </StackPanel>
-     </Border>
-     <Border x:Name="MemorySection" Style="{StaticResource SettingsCard}">
-      <StackPanel Spacing="10">
+     </ContentControl>
+     <ContentControl x:Name="MemorySection" IsTabStop="False" HorizontalContentAlignment="Stretch">
+      <StackPanel>
        <TextBlock Text="Memory" Style="{StaticResource SettingsHeading}"/>
+       <StackPanel Spacing="10">
        <ToggleSwitch x:Name="MemoryEnabled"><ToggleSwitch.Header><TextBlock Text="Include saved memory in new chats"/></ToggleSwitch.Header></ToggleSwitch>
        <StackPanel x:Name="MemoryEntries" Spacing="10"/>
        <StackPanel x:Name="MemoryActions" Spacing="8">
         <Button x:Name="AddMemory"><TextBlock Text="Add memory"/></Button>
         <Button x:Name="ExportMemory"><TextBlock Text="Export memory"/></Button>
        </StackPanel>
+       </StackPanel>
       </StackPanel>
-     </Border>
-     <Border x:Name="PasswordSection" Style="{StaticResource SettingsCard}">
-      <StackPanel Spacing="10">
+     </ContentControl>
+     <ContentControl x:Name="PasswordSection" IsTabStop="False" HorizontalContentAlignment="Stretch">
+      <StackPanel>
        <TextBlock Text="Reset password" Style="{StaticResource SettingsHeading}"/>
+       <StackPanel Spacing="10">
        <TextBlock Text="Change your Agent password, not your ChatGPT password. Other Agent sessions will be signed out." Foreground="#a3aea6"/>
        <PasswordBox x:Name="CurrentPassword" Header="Current password" Background="#202322"/>
        <PasswordBox x:Name="NewPassword" Header="New password" Background="#202322"/>
        <PasswordBox x:Name="ConfirmPassword" Header="Confirm new password" Background="#202322"/>
        <Button x:Name="ResetPassword" Content="Update password"/>
+       </StackPanel>
       </StackPanel>
-     </Border>
-     <Border x:Name="SignOutSection" Style="{StaticResource SettingsCard}">
-      <StackPanel Spacing="10">
+     </ContentControl>
+     <ContentControl x:Name="SignOutSection" IsTabStop="False" HorizontalContentAlignment="Stretch">
+      <StackPanel>
        <TextBlock Text="Sign out" Style="{StaticResource SettingsHeading}"/>
+       <StackPanel Spacing="10">
        <TextBlock Text="Sign out of Agent on this device. Your saved conversations stay on your server." Foreground="#a3aea6"/>
        <Button x:Name="SignOut" Content="Sign out" Foreground="#f2aaa2"/>
+       </StackPanel>
       </StackPanel>
-     </Border>
+     </ContentControl>
     </StackPanel>
+   </Grid>
    </Grid>
   </ScrollViewer>
    </Grid>

@@ -27,4 +27,6 @@ Native launch, runtime XAML, PasswordVault, title bar, accessibility, installati
 
 ## Update panel acceptance
 
+Settings mounts the `EveryoneSoftware.WindowsCommon` update panel directly and uses its shared card chrome for the six Agent-owned sections. Agent still owns the changelog, update discovery, package verification and restart. The shared panel displays checksum verification as a message in its busy download state; the restart action remains unavailable until verification finishes.
+
 Use an installed build with the changelog reader and a newer Windows offer. Verify the background check only discovers the offer. In Settings, confirm the compact current and offered version headings, activate both disclosures with the keyboard, and verify that only activating a commit or comparison link opens the browser. Check the links and wrapping at narrow width and increased text scale. Verify Download reaches Ready without restarting, and that only Restart and install applies the update. An offer from an older manifest without embedded history should remain downloadable and show Changelog unavailable.

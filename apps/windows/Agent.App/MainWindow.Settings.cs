@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Xml.Linq;
 using Agent.Core;
+using EveryoneSoftware.WindowsCommon;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -10,6 +12,48 @@ public sealed partial class MainWindow
 {
     private CancellationTokenSource? openingSettingsCancellation;
     private Task? openingSettings;
+    private readonly Dictionary<string, object> settingsControls = new(StringComparer.Ordinal);
+    private readonly WindowsUpdatesPanel updatesPanel;
+    private Version? renderedOffer;
+    private ReleaseNotes? renderedNotes;
+
+    private WindowsUpdatesPanel BuildSettingsCards(string markup, string installedVersion)
+    {
+        // Resolve named controls in the original namescope before detaching any slots.
+        // Existing actions and renderers keep the same controls after reparenting.
+        XName name = XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml");
+        var view = XDocument.Parse(markup).Descendants().Single(element => (string?)element.Attribute(name) == "SettingsView");
+        foreach (var attribute in view.Descendants().Attributes(name))
+            settingsControls.Add(attribute.Value, root.FindName(attribute.Value)
+                ?? throw new InvalidOperationException($"Missing Settings control: {attribute.Value}"));
+
+        MountSettingsCard(C<ContentControl>("ConnectionSection"), "\uE968");
+        MountSettingsCard(C<ContentControl>("ChatGPTSection"), "\uE8BD");
+        MountSettingsCard(C<ContentControl>("ResearchSection"), "\uE721");
+        MountSettingsCard(C<ContentControl>("MemorySection"), "\uE8A5");
+        MountSettingsCard(C<ContentControl>("PasswordSection"), "\uE72E");
+        MountSettingsCard(C<ContentControl>("SignOutSection"), "\uF3B1");
+
+        C<ContentControl>("ChangelogStaging").Content = null;
+        var panel = new WindowsUpdatesPanel("Agent", installedVersion);
+        C<ContentControl>("UpdatesSection").Content = panel.View;
+        panel.CheckRequested += async (_, _) => await GuardAsync(updates.CheckAsync, false);
+        panel.DownloadRequested += async (_, _) => await GuardAsync(updates.DownloadAsync, false);
+        panel.RestartRequested += async (_, _) => await GuardAsync(updates.RestartAsync, false);
+        Hook("RetryChangelog", updates.RetryChangelogAsync, false);
+        Closed += (_, _) => panel.Dispose();
+        return panel;
+    }
+
+    private static void MountSettingsCard(ContentControl host, string glyph)
+    {
+        var slots = (StackPanel)host.Content;
+        var header = (FrameworkElement)slots.Children[0];
+        var body = (FrameworkElement)slots.Children[1];
+        host.Content = null;
+        slots.Children.Clear();
+        host.Content = SettingsCard.Create(header, body, glyph);
+    }
 
     private async Task LoadOpeningSettingsAsync()
     {
@@ -42,7 +86,7 @@ public sealed partial class MainWindow
         WireResets();
         var groups = new[] { C<StackPanel>("ServerActions"), C<StackPanel>("AccountActions"),
             C<StackPanel>("DeviceActions"), C<StackPanel>("BraveActions"), C<StackPanel>("MemoryActions") };
-        var card = C<Border>("ConnectionSection");
+        var card = (Border)C<ContentControl>("ConnectionSection").Content;
         C<Grid>("SettingsColumn").SizeChanged += (sender, e) =>
         {
             var column = (Grid)sender;
@@ -253,46 +297,36 @@ public sealed partial class MainWindow
     private void RenderUpdates(WindowsUpdateStatus status)
     {
         if (closed) return;
-        C<TextBlock>("UpdateTitle").Text = status.Phase switch
+        // The common panel has no separate Verifying phase. Keep its actions locked
+        // through checksum verification and only show Restart when the controller is Ready.
+        var phase = status.Phase switch
         {
-            WindowsUpdatePhase.Idle => "Not checked yet",
-            WindowsUpdatePhase.Checking => "Checking for updates",
-            WindowsUpdatePhase.Current => "Up to date",
-            WindowsUpdatePhase.Available => "Update available",
-            WindowsUpdatePhase.Downloading => "Downloading update",
-            WindowsUpdatePhase.Verifying => "Verifying update",
-            WindowsUpdatePhase.Ready => "Ready to install",
-            WindowsUpdatePhase.Restarting => "Restarting",
-            WindowsUpdatePhase.Error => "Update failed",
-            _ => "Updates unavailable"
+            WindowsUpdatePhase.Idle => UpdatePhase.Idle,
+            WindowsUpdatePhase.Checking => UpdatePhase.Checking,
+            WindowsUpdatePhase.Current => UpdatePhase.Current,
+            WindowsUpdatePhase.Available when status.RetryingNotes => UpdatePhase.Checking,
+            WindowsUpdatePhase.Available => UpdatePhase.Available,
+            WindowsUpdatePhase.Downloading or WindowsUpdatePhase.Verifying => UpdatePhase.Downloading,
+            WindowsUpdatePhase.Ready => UpdatePhase.Ready,
+            WindowsUpdatePhase.Restarting => UpdatePhase.Restarting,
+            WindowsUpdatePhase.Error => UpdatePhase.Error,
+            WindowsUpdatePhase.NotInstalled => UpdatePhase.NotInstalled,
+            _ => throw new ArgumentOutOfRangeException(nameof(status))
         };
-        SetSettingsText("OfferedVersion", status.Version is { } version ? $"Agent {version}" : "");
-        SetSettingsText("UpdateStatus", status.Phase switch
+        var message = status.Phase switch
         {
-            WindowsUpdatePhase.Available => "",
+            WindowsUpdatePhase.Available when status.RetryingNotes => "Checking changelog…",
             WindowsUpdatePhase.Idle or WindowsUpdatePhase.Checking or WindowsUpdatePhase.Current => "",
-            WindowsUpdatePhase.Downloading => $"{status.Progress}%",
+            WindowsUpdatePhase.Verifying => "Verifying update package…",
             _ => status.Message
-        });
-
-        bool available = status.Phase == WindowsUpdatePhase.Available;
-        bool ready = status.Phase == WindowsUpdatePhase.Ready;
-        bool indeterminate = status.Phase is WindowsUpdatePhase.Checking or WindowsUpdatePhase.Verifying or WindowsUpdatePhase.Restarting;
-        bool working = indeterminate || status.Phase == WindowsUpdatePhase.Downloading;
-        C<StackPanel>("UpdateActions").Visibility = available || ready ? Visibility.Visible : Visibility.Collapsed;
-        C<Button>("UpdatePrimary").Content = ready ? "Restart and install" : "Download update";
-        C<Button>("CheckUpdates").IsEnabled = !working && !ready && !status.RetryingNotes && status.Phase != WindowsUpdatePhase.NotInstalled;
-        C<Button>("UpdatePrimary").IsEnabled = !status.RetryingNotes;
-        var progress = C<ProgressBar>("UpdateProgress");
-        progress.Visibility = working || ready ? Visibility.Visible : Visibility.Collapsed;
-        progress.IsIndeterminate = indeterminate;
-        progress.Value = status.Progress;
+        };
 
         var disclosure = C<Expander>("WhatsNew");
-        disclosure.Visibility = status.Version is null ? Visibility.Collapsed : Visibility.Visible;
-        C<Button>("RetryChangelog").Visibility = available && status.Notes is null ? Visibility.Visible : Visibility.Collapsed;
+        C<Button>("RetryChangelog").Visibility = status.Phase == WindowsUpdatePhase.Available && status.Notes is null
+            ? Visibility.Visible : Visibility.Collapsed;
         C<Button>("RetryChangelog").IsEnabled = !status.RetryingNotes;
-        C<TextBlock>("ChangelogUnavailable").Text = status.RetryingNotes ? "Checking changelog…" : "Changelog unavailable.";
+        C<TextBlock>("ChangelogUnavailable").Visibility = status.Notes is null && !status.RetryingNotes
+            ? Visibility.Visible : Visibility.Collapsed;
         if (renderedOffer != status.Version || !ReferenceEquals(renderedNotes, status.Notes))
         {
             if (renderedOffer != status.Version) disclosure.IsExpanded = false;
@@ -300,13 +334,14 @@ public sealed partial class MainWindow
             renderedNotes = status.Notes;
             RenderUpdateNotes(disclosure, status.Notes);
         }
+        updatesPanel.Render(new(phase, message, status.Version, status.Progress),
+            restartAllowed: status.Phase == WindowsUpdatePhase.Ready, changelog: disclosure);
     }
 
     private void RenderUpdateNotes(Expander disclosure, ReleaseNotes? notes)
     {
         var notesContent = C<StackPanel>("Changelog");
         notesContent.Children.Clear();
-        C<TextBlock>("ChangelogUnavailable").Visibility = notes is null ? Visibility.Visible : Visibility.Collapsed;
         disclosure.Header = "What’s new";
         if (notes is null) return;
 

@@ -13,8 +13,10 @@ test('Settings fits a bounded vertical viewport and groups every section into a 
   assert.match(shell, /<ScrollViewer x:Name="SettingsView"[^>]*HorizontalContentAlignment="Stretch"[^>]*HorizontalScrollBarVisibility="Disabled"[^>]*HorizontalScrollMode="Disabled"/);
   assert.match(shell, /<Grid x:Name="SettingsColumn"[^>]*MaxWidth="648"[^>]*Padding=/);
   for (const section of ['Updates', 'Connection', 'ChatGPT', 'Research', 'Memory', 'Password', 'SignOut']) {
-    assert.match(shell, new RegExp(`<Border x:Name="${section}Section"[^>]*Style="\\{StaticResource SettingsCard\\}"`), section);
+    assert.match(shell, new RegExp(`<ContentControl x:Name="${section}Section"[^>]*IsTabStop="False"`), section);
   }
+  assert.doesNotMatch(shell, /x:Key="SettingsCard"/);
+  assert.match(settings, /host\.Content = null;[\s\S]*slots\.Children\.Clear\(\);[\s\S]*SettingsCard\.Create\(header, body, glyph\)/);
   for (const group of ['ServerActions', 'AccountActions', 'DeviceActions', 'BraveActions', 'MemoryActions']) {
     assert.match(shell, new RegExp(`<StackPanel x:Name="${group}"[^>]*Spacing=`), group);
     assert.ok(settings.includes(`"${group}"`), group);
@@ -38,7 +40,7 @@ test('Back cancels the opening read and lets its busy gate settle before showing
 });
 
 test('empty feedback does not consume rows but nonempty Settings messages remain visible', () => {
-  for (const name of ['ProviderMessage', 'AllowanceFreshness', 'AllowanceMessage', 'UpdateStatus', 'OfferedVersion']) {
+  for (const name of ['ProviderMessage', 'AllowanceFreshness', 'AllowanceMessage']) {
     assert.match(shell, new RegExp(`<TextBlock x:Name="${name}"[^>]*Visibility="Collapsed"`));
     assert.ok(settings.includes(`SetSettingsText("${name}"`), name);
   }
@@ -48,10 +50,12 @@ test('empty feedback does not consume rows but nonempty Settings messages remain
 });
 
 test('update offer keeps its product and version in the header, with collapsed cached change details', () => {
-  assert.match(shell, /x:Name="UpdateTitle"[^>]*FontSize="20"/);
-  assert.match(shell, /<Expander x:Name="WhatsNew"[^>]*IsExpanded="False"[\s\S]*?x:Name="Changelog"/);
+  assert.match(shell, /<ContentControl x:Name="UpdatesSection"[^>]*\/>/);
+  assert.match(shell, /<ContentControl x:Name="ChangelogStaging"[^>]*Visibility="Collapsed"[^>]*>\s*<Expander x:Name="WhatsNew"[^>]*IsExpanded="False"[\s\S]*?x:Name="Changelog"/);
+  assert.match(read('Agent.App.csproj'), /PackageReference Include="EveryoneSoftware\.WindowsCommon" Version="\[0\.1\.7\]"/);
+  assert.match(settings, /new WindowsUpdatesPanel\("Agent", installedVersion\)/);
+  assert.match(settings, /C<ContentControl>\("UpdatesSection"\)\.Content = panel\.View/);
   assert.doesNotMatch(main + settings, /WhatsNew"\)\.Expanding|LoadNotesAsync/);
-  assert.match(settings, /WindowsUpdatePhase\.Available => ""/);
   assert.match(settings, /notes\.Improvements\.Count \+ notes\.Fixes\.Count/);
   assert.match(settings, /notesContent\.Children\.Add\(new Expander\s*\{\s*Header = "Commit details"/);
 });
@@ -64,8 +68,13 @@ test('commit boxes are accessible native links with full Agent destinations', ()
   assert.match(shell, /x:Name="Changelog"[\s\S]*?StackPanel\.Resources[\s\S]*?x:Key="Default"[\s\S]*?x:Key="Light"[\s\S]*?x:Key="HighContrast"[\s\S]*?x:Key="CommitLinkStyle" TargetType="HyperlinkButton"[\s\S]*?Value="Consolas"/);
 });
 
-test('the dispatcher delivers each update phase and verification uses an indeterminate bar', () => {
+test('the dispatcher delivers each phase; verification cannot enable restart or recheck', () => {
   assert.match(main, /updates\.Changed\s*\+=\s*status\s*=>\s*DispatcherQueue\.TryEnqueue\(\(\)\s*=>\s*RenderUpdates\(status\)\)/);
-  assert.match(settings, /bool indeterminate = status\.Phase is [^;]*WindowsUpdatePhase\.Verifying[^;]*;/);
-  assert.match(settings, /progress\.IsIndeterminate = indeterminate;/);
+  assert.match(settings, /WindowsUpdatePhase\.Downloading or WindowsUpdatePhase\.Verifying => UpdatePhase\.Downloading/);
+  assert.match(settings, /WindowsUpdatePhase\.Verifying => "Verifying update package…"/);
+  assert.match(settings, /restartAllowed: status\.Phase == WindowsUpdatePhase\.Ready/);
+  assert.doesNotMatch(settings, /AllowRecheckDuringDownloadOrReady\s*=\s*true/);
+  for (const [action, handler] of [['Check', 'CheckAsync'], ['Download', 'DownloadAsync'], ['Restart', 'RestartAsync']]) {
+    assert.match(settings, new RegExp(`panel\\.${action}Requested \\+= [^;]*GuardAsync\\(updates\\.${handler}, false\\)`));
+  }
 });

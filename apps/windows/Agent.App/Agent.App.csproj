@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Agent.Core/Agent.Core.csproj"/><PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003"/>
+    <PackageReference Include="EveryoneSoftware.WindowsCommon" Version="[0.1.7]"/>
     <EmbeddedResource Include="Shell.xaml" LogicalName="Agent.App.Shell.xaml"/>
     <Content Remove="Assets/Agent.ico;Assets/Agent.png;Assets/Agent-*.ico"/><None Remove="Assets/Agent.ico;Assets/Agent.png;Assets/Agent-*.ico"/>
     <Content Include="Assets/Agent.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/><Content Include="Assets/Agent.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
