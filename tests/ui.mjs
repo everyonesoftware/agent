@@ -398,6 +398,9 @@ try {
   await cdp('Browser.grantPermissions',{origin,permissions:['clipboardReadWrite','clipboardSanitizedWrite']});
   await drag('#run-copy-timeline', 0, 0);
   await expectEventually("document.querySelector('#run-copy-timeline-status').textContent==='Timeline copied.'", 'Timeline did not copy');
+  ok(await js("(() => {const b=document.querySelector('#run-copy-timeline'), plate=getComputedStyle(b,'::before'); return b.hasAttribute('data-copied') && getComputedStyle(b.querySelector('.run-copy-check')).opacity==='1' && plate.width==='24px' && plate.opacity==='1' && b.getBoundingClientRect().width===44;})()"), 'Confirmed copy shows a checkmark on a compact fill without shrinking the target');
+  await expectEventually("document.querySelector('#run-copy-timeline .run-copy-check').getAnimations().some(a=>a.effect.getTiming().duration===780)", 'Checkmark did not begin the slow crossfade');
+  ok(await js("(() => {const b=document.querySelector('#run-copy-timeline'), animations=[...b.querySelectorAll('.run-copy-glyph,.run-copy-check')].flatMap(n=>n.getAnimations()); if(animations.length!==2)return false; for(const a of animations){a.pause();a.currentTime=390;} const both=[...b.querySelectorAll('.run-copy-glyph,.run-copy-check')].every(n=>{const x=Number(getComputedStyle(n).opacity);return x>0&&x<1;}); for(const a of animations)a.finish(); return both;})()"), 'Both marks are visible midway through the 780 ms crossfade');
   const timelineCopy = await js('navigator.clipboard.readText()');
   assert.match(timelineCopy, /^Run Inspector — Timeline\n[\s\S]*Context prepared[\s\S]*0 tools available/);
   assert.doesNotMatch(timelineCopy, /View context|Sanitized response|Plan a quiet week\./);
@@ -417,6 +420,7 @@ try {
   await js("navigator.clipboard.writeText=async()=>{throw new Error('Fixture clipboard denied')}");
   await click('#run-copy-context');
   await expectEventually("document.querySelector('#run-copy-context-status').textContent.includes('Could not copy')", 'Clipboard failure is disclosed');
+  ok(await js("!document.querySelector('#run-copy-context').hasAttribute('data-copied')"), 'A failed copy does not show success');
   await js('delete navigator.clipboard.writeText');
   await viewport(320,640);
   ok(await js("(() => {const b=document.querySelector('#run-copy-context').getBoundingClientRect(), p=document.querySelector('#run-view-context').getBoundingClientRect();return b.right<=p.right && Math.abs(b.right-p.right)<2 && b.height>=44;})()"), 'Copy stays at the top right with a touch-sized target');
@@ -424,8 +428,12 @@ try {
   await click('#run-tab-model');
   ok(!(await visible('#run-copy-context')), 'Copy context is not offered from the Model call tab');
   ok(await js("Array.from(document.querySelectorAll('.run-panel-copy')).length===3 && Array.from(document.querySelectorAll('.run-panel-copy')).every(b=>b.textContent.trim()==='' && b.getAttribute('aria-label') && b.querySelector('svg[aria-hidden=true]'))"), 'All three copy controls are icon-only with accessible names');
+  await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
   await drag('#run-copy-model', 0, 0);
   await expectEventually("document.querySelector('#run-copy-model-status').textContent==='Model call copied.'", 'Model call did not copy');
+  ok(await js("(() => {const b=document.querySelector('#run-copy-model');return b.hasAttribute('data-copied')&&getComputedStyle(b.querySelector('.run-copy-check')).transitionDuration==='0s';})()"), 'Reduced motion keeps the checkmark and removes its transition');
+  await expectEventually("!document.querySelector('#run-copy-model').hasAttribute('data-copied')", 'Reduced-motion checkmark did not reset');
+  await cdp('Emulation.setEmulatedMedia',{features:[]});
   const modelCopy = await js('navigator.clipboard.readText()');
   assert.match(modelCopy, /^Run Inspector — Model call\n[\s\S]*Provider:[\s\S]*Sanitized request\n[\s\S]*Plan a quiet week\.[\s\S]*Sanitized response\n[\s\S]*<script>/);
   assert.doesNotMatch(modelCopy, /Messages included in the model context|Context prepared/);

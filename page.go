@@ -314,9 +314,19 @@ const homePage = `<!doctype html>
     .run-caption { margin: 0 0 15px; font-size: 11px; color: var(--muted); }
     .run-panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
     .run-panel-heading .run-caption { margin: 0; }
-    .run-panel-copy { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; color: var(--accent); }
-    .run-panel-copy svg { width: 17px; height: 17px; }
-    .run-panel-copy:not(:disabled):hover { background: #29322b; }
+    .run-panel-copy { display: grid; place-items: center; isolation: isolate; flex: none; width: 44px; height: 44px; padding: 0; color: var(--accent); }
+    .run-panel-copy svg, .run-panel-copy::before { grid-area: 1 / 1; pointer-events: none; }
+    .run-panel-copy svg { width: 17px; height: 17px; z-index: 1; }
+    .run-panel-copy::before { content: ''; width: 24px; height: 24px; border-radius: 5px; background: #354b3a; }
+    .run-panel-copy:not(:disabled):hover .run-copy-glyph { color: #d3e7d7; }
+    .run-panel-copy::before, .run-copy-glyph, .run-copy-check { transition: opacity 780ms cubic-bezier(.25,.1,.3,1); }
+    .run-panel-copy::before, .run-copy-check, .run-panel-copy[data-copied] .run-copy-glyph { opacity: 0; }
+    .run-panel-copy[data-copied]::before, .run-panel-copy[data-copied] .run-copy-check { opacity: 1; }
+    .run-panel-copy[data-copied]::before, .run-panel-copy[data-copied] .run-copy-glyph, .run-panel-copy[data-copied] .run-copy-check,
+    .run-panel-copy:disabled::before, .run-panel-copy:disabled .run-copy-glyph, .run-panel-copy:disabled .run-copy-check { transition: none; }
+    @media (prefers-reduced-motion: reduce) {
+      .run-panel-copy::before, .run-copy-glyph, .run-copy-check { transition: none; }
+    }
     .run-panel-copy-status { color: #dfc38e; font-size: 11px; }
     .run-feedback { margin-bottom: 15px; color: #dfc38e; font-size: 12px; }
     .run-feedback p { margin: 0 0 7px; }
@@ -764,15 +774,15 @@ const homePage = `<!doctype html>
         <div class="run-feedback" id="run-feedback" hidden><p id="run-feedback-text"></p><button type="button" class="reset" id="run-retry">Retry</button></div>
         <p class="run-caption" id="run-truncation" hidden></p>
         <section role="tabpanel" id="run-view-timeline" aria-labelledby="run-tab-timeline" tabindex="0">
-          <div class="run-panel-heading"><p class="run-caption">Execution events, not the model’s private reasoning.</p><button type="button" id="run-copy-timeline" class="run-panel-copy" aria-label="Copy timeline" title="Copy timeline" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></div>
+          <div class="run-panel-heading"><p class="run-caption">Execution events, not the model’s private reasoning.</p><button type="button" id="run-copy-timeline" class="run-panel-copy" aria-label="Copy timeline" title="Copy timeline" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><g class="run-copy-glyph"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></g><path class="run-copy-check" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m5 12 4 4L19 6"/></svg></button></div>
           <p id="run-copy-timeline-status" class="run-panel-copy-status visually-hidden" role="status"></p><div id="run-events"></div><p class="run-caption" id="run-tools"></p>
         </section>
         <section role="tabpanel" id="run-view-context" aria-labelledby="run-tab-context" tabindex="0" hidden>
-          <div class="run-panel-heading"><p class="run-caption">Server-supplied context for this turn. Dates use the server timezone.</p><button type="button" id="run-copy-context" class="run-panel-copy" aria-label="Copy context" title="Copy context" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></div>
+          <div class="run-panel-heading"><p class="run-caption">Server-supplied context for this turn. Dates use the server timezone.</p><button type="button" id="run-copy-context" class="run-panel-copy" aria-label="Copy context" title="Copy context" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><g class="run-copy-glyph"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></g><path class="run-copy-check" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m5 12 4 4L19 6"/></svg></button></div>
           <p id="run-copy-context-status" class="run-panel-copy-status visually-hidden" role="status"></p><dl id="run-context-values"></dl><h3>Baseline instructions</h3><div class="run-block" id="run-instructions"></div><h3>Memory</h3><div id="run-memory" class="run-block"></div><h3>Messages included in the model context</h3><div id="run-messages"></div>
         </section>
         <section role="tabpanel" id="run-view-model" aria-labelledby="run-tab-model" tabindex="0" hidden>
-          <div class="run-panel-heading"><p class="run-caption">Captured provider payloads exclude authorization headers. Private reasoning is not recorded.</p><button type="button" id="run-copy-model" class="run-panel-copy" aria-label="Copy model call" title="Copy model call" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></div>
+          <div class="run-panel-heading"><p class="run-caption">Captured provider payloads exclude authorization headers. Private reasoning is not recorded.</p><button type="button" id="run-copy-model" class="run-panel-copy" aria-label="Copy model call" title="Copy model call" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><g class="run-copy-glyph"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></g><path class="run-copy-check" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m5 12 4 4L19 6"/></svg></button></div>
           <p id="run-copy-model-status" class="run-panel-copy-status visually-hidden" role="status"></p><dl id="run-model-values"></dl><div class="run-block" id="run-error" hidden></div><details id="run-request"><summary>Sanitized request</summary><pre></pre></details><details id="run-response"><summary>Sanitized response</summary><pre></pre></details>
         </section>
       </div>
@@ -921,6 +931,12 @@ const homePage = `<!doctype html>
         }
       }
       const runCopyLabels = {timeline:'Timeline', context:'Context', model:'Model call'};
+      const runCopyAttempts = new Map();
+      function clearRunCopy(tab) {
+        clearTimeout(runCopyAttempts.get(tab)?.timer);
+        runCopyAttempts.delete(tab);
+        runElement('copy-' + tab).removeAttribute('data-copied');
+      }
       function runCopyStatus(tab, message = '', warning = false) {
         const status = runElement('copy-' + tab + '-status');
         status.classList.toggle('visually-hidden', !warning);
@@ -929,7 +945,10 @@ const homePage = `<!doctype html>
       function runCopyEnabled(enabled) {
         for (const tab of Object.keys(runCopyLabels)) {
           runElement('copy-' + tab).disabled = !enabled;
-          if (!enabled) runCopyStatus(tab);
+          if (!enabled) {
+            clearRunCopy(tab);
+            runCopyStatus(tab);
+          }
         }
       }
       function runCopyText(tab) {
@@ -962,13 +981,20 @@ const homePage = `<!doctype html>
         const button = runElement('copy-' + tab);
         button.addEventListener('click', async () => {
           if (!runSnapshot || runTab !== tab || runPanel.hidden || button.disabled) return;
-          const epoch = runEpoch, text = runCopyText(tab);
+          const text = runCopyText(tab), attempt = {};
+          clearRunCopy(tab);
+          runCopyAttempts.set(tab, attempt);
           runCopyStatus(tab);
           try {
             await navigator.clipboard.writeText(text);
-            if (runEpoch === epoch) runCopyStatus(tab, label + ' copied.');
+            if (runCopyAttempts.get(tab) !== attempt) return;
+            runCopyStatus(tab, label + ' copied.');
+            button.setAttribute('data-copied', '');
+            attempt.timer = setTimeout(() => clearRunCopy(tab), 1000);
           } catch (_) {
-            if (runEpoch === epoch) runCopyStatus(tab, 'Could not copy ' + label.toLowerCase() + '. You can select and copy it manually.', true);
+            if (runCopyAttempts.get(tab) !== attempt) return;
+            clearRunCopy(tab);
+            runCopyStatus(tab, 'Could not copy ' + label.toLowerCase() + '. You can select and copy it manually.', true);
           }
         });
       }
