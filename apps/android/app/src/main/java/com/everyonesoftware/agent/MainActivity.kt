@@ -8,7 +8,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
@@ -29,7 +28,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -123,7 +121,7 @@ class MainActivity: ComponentActivity() {
  }
 }
 @Composable private fun ChatView(controller: AgentController,state: AgentState) {
- var draft by remember(state.conversation) { mutableStateOf("") }; var browse by remember { mutableStateOf(false) }; var models by remember { mutableStateOf(false) }
+ var draft by remember(state.conversation) { mutableStateOf("") }; var models by remember { mutableStateOf(false) }
  val focus=LocalFocusManager.current
  val transcript=state.messages+listOfNotNull(state.researchPrompt)
  val pending=state.pendingResearch
@@ -139,17 +137,12 @@ class MainActivity: ComponentActivity() {
   }
   Column(Modifier.fillMaxWidth().background(Color(0xff181b1a)).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
    Box { TextButton(onClick={ models=true },enabled=!state.busy) { Text(state.models.firstOrNull { it.text("id")==state.model }?.text("name")?.ifBlank { state.model } ?: "Select model") }; DropdownMenu(expanded=models,onDismissRequest={ models=false }) { state.models.forEach { model -> DropdownMenuItem(text={ Text(model.text("name").ifBlank { model.text("id") }) },onClick={ controller.chooseModel(model.text("id")); models=false }) } } }
-   Row(Modifier.toggleable(browse,enabled=!state.busy,role=Role.Checkbox,onValueChange={ browse=it }).heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
-    Checkbox(browse,null,enabled=!state.busy,modifier=Modifier.padding(horizontal=12.dp)); Text("Request web research",style=MaterialTheme.typography.bodySmall)
-   }
    OutlinedTextField(draft,{ draft=it },placeholder={ Text("Message Agent…") },modifier=Modifier.fillMaxWidth().heightIn(max=180.dp).testTag("composer"),maxLines=5,enabled=!state.busy)
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
     if(state.activeResearch.isNotEmpty() && pending==null) Action("Stop research",!state.researchStopping) { controller.endResearch(state.activeResearch) }
     Button(onClick={
-     val searchThisMessage=browse
-     browse=false
-     if(searchThisMessage) focus.clearFocus()
-     controller.send(draft,searchThisMessage)
+     focus.clearFocus()
+     controller.send(draft)
      draft=""
     },enabled=!state.busy && draft.isNotBlank() && state.model.isNotBlank(),modifier=Modifier.testTag("send")) { Text("Send") }
    }

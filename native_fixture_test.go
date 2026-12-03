@@ -36,7 +36,7 @@ func TestNativeClientAcceptanceFixture(t *testing.T) {
 		}
 		completions.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		if len(request.Tools) != 0 && len(request.Messages) != 0 && request.Messages[len(request.Messages)-1].Role == "user" {
+		if len(request.Tools) != 0 && len(request.Messages) != 0 && request.Messages[len(request.Messages)-1].Role == "user" && request.Messages[len(request.Messages)-1].Content != "An ordinary follow-up with a saved search grant" {
 			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"native-search","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"native fixture public search\"}"}}]}}]}`)
 			return
 		}

@@ -227,6 +227,12 @@ const server = createServer(async (req, res) => {
     await new Promise(resolve => setTimeout(resolve, loadDelay));
     json(snapshotFailure ? 500 : 200, snapshotFailure ? { error: 'Test load failure.' } : { messages: history.get(decodeURIComponent(url.pathname.split('/').pop())) || [] }); return;
   }
+  if (url.pathname === '/api/research/tasks' && req.method === 'POST') {
+    let text = ''; for await (const chunk of req) text += chunk;
+    call.payload = JSON.parse(text);
+    if (url.search !== '?mode=auto') { json(400,{error:'Expected automatic preparation.'}); return; }
+    json(200,{task:null}); return;
+  }
   if (url.pathname === '/api/chat') {
     let text = ''; for await (const chunk of req) text += chunk;
     const payload = JSON.parse(text);
@@ -1082,6 +1088,9 @@ try {
   await expectEventually("document.querySelector('#conversation-title').textContent==='A test conversation'", 'New chat title did not update');
   ok(await js("document.querySelector('.message.assistant h2')?.textContent==='A formatted reply'"), 'New model replies use the same formatted renderer as saved conversations');
   const chatCall = calls.findLast(call => call.path === '/api/chat');
+  const prepareCall = calls.findLast(call => call.path === '/api/research/tasks');
+  assert.ok(calls.indexOf(prepareCall)<calls.indexOf(chatCall));
+  assert.deepEqual(chatCall.payload,prepareCall.payload,'Ordinary chat sends the exact prepared payload without a task ID');
   ok(chatCall.payload.model === 'test-two' && chatCall.payload.conversation_id === '', 'Composer sends selected model and correct conversation identity');
   ok(typeof chatCall.payload.run_id==='string' && /^[a-f0-9-]{36}$/.test(chatCall.payload.run_id) && chatCall.payload.omitted_messages===0, 'Composer sends a bounded correlation ID and reports context omissions');
   await click('.inspect-run');

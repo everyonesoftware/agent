@@ -26,7 +26,7 @@ class ChatProtocolTest {
    val flow = ResearchFlow(api, chatRequest(emptyList(), "research this", "m", ""))
    assertTrue(runCatching { flow.prepare() }.exceptionOrNull() is IllegalArgumentException)
    assertEquals(1, server.requestCount)
-   assertEquals("/api/research/tasks?mode=search", server.takeRequest().path)
+   assertEquals("/api/research/tasks?mode=auto", server.takeRequest().path)
   }
  }
 }

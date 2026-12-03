@@ -158,6 +158,11 @@ public sealed partial class MainWindow
             RenderSearchControls();
             return;
         }
+        if (!turn.Protocol.HasTask)
+        {
+            turn.Operation.Cancel();
+            return;
+        }
         turn.Stopping = true;
         RenderSearchControls();
         turn.StopWork = StopSearchAsync(turn);

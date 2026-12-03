@@ -59,9 +59,10 @@ node apps/android/verify-instrumentation.mjs "$RESULT_LOG" 12
 ```
 
 The full suite requires `agentFixture`; omitting it must not report a false pass.
-Its search permission test registers a disposable account and uses only the
-fixture's synthetic Brave transport to exercise inline approval, grant readback,
-revocation and Cancel against the real router.
+The search permission test registers a disposable account and uses ordinary Send
+for both a model-proposed search and a reply without tools. It exercises inline
+approval, grant readback, revocation and Cancel against the real router, using
+only the fixture's synthetic Brave transport.
 The validator requires the exact JUnit total and final instrumentation completion,
 and rejects failures, crashes, assumption skips and truncated output. adb may exit
 zero on a failed test. Keep long instrumentation commands in tracked background

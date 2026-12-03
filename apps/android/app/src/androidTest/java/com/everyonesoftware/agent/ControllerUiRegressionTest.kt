@@ -46,7 +46,10 @@ class ControllerUiRegressionTest {
      "/api/research/settings/check" -> "{}"
      "/api/research/permissions" -> grants
      "/api/research/permissions/revoke" -> """{"grants":[{"id":"grant-always","scope":"always"}]}"""
-     "/api/research/tasks" -> if(r.path=="/api/research/tasks?mode=search") """{"task":{"id":"t","scope":"public_web_search","status":"approved","search_available":true}}""" else "{}"
+     "/api/research/tasks" -> {
+      if(r.path!="/api/research/tasks?mode=auto" || !search) return MockResponse().setResponseCode(404)
+      return MockResponse().setResponseCode(201).setBody("""{"task":{"id":"t","scope":"public_web_search","status":"approved","search_available":true}}""")
+     }
      "/api/research/tasks/t" -> """{"task":{"id":"t","status":"running","pending_search":{"id":"search-1","query":"LED bulb recycling Portland"}}}"""
      "/api/research/tasks/t/search" -> { searchFinished.countDown(); """{"task":{"id":"t","status":"running"}}""" }
      "/api/chat" -> { searchFinished.await(45,TimeUnit.SECONDS); """{"reply":"Search result answer","conversation_id":"c"}""" }
@@ -80,7 +83,7 @@ class ControllerUiRegressionTest {
  }
  @Test fun inlineSearchScopeSelectionDoesNotApproveUntilPrimaryAction() {
   Fixture(search=true).use { f ->
-   compose.onNode(hasText("Request web research") and hasClickAction()).performClick()
+   compose.onNodeWithText("Request web research").assertDoesNotExist()
    compose.onNodeWithTag("composer").performTextInput("Where can I recycle LED bulbs?")
    compose.onNodeWithTag("send").performClick()
    compose.waitUntil(30000) { f.controller.state.value.pendingResearch!=null }
@@ -92,7 +95,7 @@ class ControllerUiRegressionTest {
    compose.onNodeWithText("Allow always").performClick()
    compose.onNodeWithContentDescription("Choose approval duration").assertIsDisplayed()
    compose.onNodeWithText("Allow session").assertDoesNotExist()
-   assertFalse(f.actionPosts.any { it.path=="/api/research/tasks/t/search" })
+   assertEquals(listOf("/api/research/tasks?mode=auto","/api/chat"),f.actionPosts.map { it.path })
    compose.onNodeWithText("Allow always").performClick()
    compose.waitUntil(30000) { !f.controller.state.value.busy }
    val decision=f.actionPosts.single { it.path=="/api/research/tasks/t/search" }

@@ -51,15 +51,7 @@ public sealed partial class MainWindow
             await GuardAsync(SendAsync);
             if (!closed && client is not null && epoch == accountEpoch && !settingsOpen && !sidebarOpen) composer.Focus(FocusState.Programmatic);
         };
-        C<Grid>("ComposerToolbar").SizeChanged += (_, e) =>
-        {
-            bool stacked = e.NewSize.Width < 390;
-            var research = C<CheckBox>("ResearchToggle");
-            Grid.SetRow(research, stacked ? 1 : 0);
-            Grid.SetColumn(research, stacked ? 0 : 1);
-            Grid.SetColumnSpan(research, stacked ? 2 : 1);
-            Grid.SetRow(C<Button>("Send"), stacked ? 1 : 0);
-        };
+
         C<ScrollViewer>("MessageScroll").SizeChanged += (_, e) =>
             C<StackPanel>("Welcome").Margin = new Thickness(0, Math.Clamp(e.NewSize.Height * .17, 0, 120), 0, 0);
         C<TextBox>("HistorySearch").TextChanged += (_, _) => { if (!rendering) RenderConversationHistory(); };

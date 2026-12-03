@@ -54,6 +54,14 @@ func TestResearchConsentCreationAndApproval(t *testing.T) {
 	}
 }
 
+func TestAutomaticResearchWithoutBraveKey(t *testing.T) {
+	h, c := researchServer(t)
+	w := researchRequest(h, c, "POST", "/api/research/tasks?mode=auto", `{"messages":[{"role":"user","content":"Find a public source"}]}`)
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"task":null}` {
+		t.Fatalf("expected ordinary chat without a task: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestResearchDeniedBeforeProviderIO(t *testing.T) {
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

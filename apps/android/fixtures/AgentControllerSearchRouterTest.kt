@@ -25,7 +25,7 @@ class AgentControllerSearchRouterTest {
    controller.researchSetting("verify","synthetic-native-android-jvm")!!.join()
    assertTrue(controller.state.value.error,controller.state.value.researchSettings?.flag("configured")==true)
    controller.navigate("chat")
-   val chat=controller.send(prompt,true)!!
+   val chat=controller.send(prompt)!!
    val search=pending()
    controller.approveResearch(controller.state.value.activeResearch,search,SearchScope.SESSION)!!.join()
    chat.join()
@@ -40,7 +40,7 @@ class AgentControllerSearchRouterTest {
    controller.revokeSearchGrant(grant)!!.join()
    assertEquals(emptyList<SearchGrant>(),controller.state.value.searchGrants)
    controller.navigate("chat")
-   val stopped=controller.send("Follow-up after revoke",true)!!
+   val stopped=controller.send("Follow-up search after revoke")!!
    pending()
    controller.endResearch(controller.state.value.activeResearch)!!.join()
    stopped.join()

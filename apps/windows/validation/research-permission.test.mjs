@@ -41,10 +41,13 @@ test('Settings mounts Permissions between Web Research and Memory with refreshed
   assert.match(main, /ClearSearchPermissions\(\)/);
 });
 
-test('Send consumes the per-message research opt-in before starting any network request', () => {
+test('Send and Enter use automatic preparation, polling only for a created task', () => {
   const send = main.split('private async Task SendAsync()')[1].split('private async Task<ContentDialogResult>')[0];
-  assert.match(send, /var researchToggle\s*=\s*C<CheckBox>\("ResearchToggle"\);\s*bool browse\s*=\s*researchToggle.IsChecked\s*==\s*true;\s*researchToggle.IsChecked\s*=\s*false;[\s\S]*?var turn\s*=\s*browse[\s\S]*?await turn.Protocol.PrepareAsync/);
-  assert.match(send, /turn is null\s*\?\s*c.PostAsync\("\/api\/chat",payload,operation.Token\)\s*:\s*turn.Protocol.ChatAsync/);
+  assert.match(main, /Hook\("Send",\s*SendAsync\)/);
+  assert.match(read('MainWindow.ChatLayout.cs'), /composer\.PreviewKeyDown[\s\S]*?await GuardAsync\(SendAsync\)/);
+  assert.doesNotMatch(send, /ResearchToggle|IsChecked|"\/remember"/);
+  assert.match(send, /var turn = new SearchTurn\([^;]+new ResearchSearch\(c, payload\)\);/);
+  assert.match(send, /await turn\.Protocol\.PrepareAsync\(operation\.Token\);\s*if \(!OwnsSearchTurn\(turn\)\) return;[\s\S]*?var response = turn\.Protocol\.ChatAsync\(operation\.Token\);\s*if \(turn\.Protocol\.HasTask\) watcher = WatchSearchAsync/);
 });
 
 test('Key replacement or removal clears and reconciles Permissions even after a failed acknowledgment', () => {

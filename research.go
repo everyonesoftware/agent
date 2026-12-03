@@ -40,6 +40,7 @@ type researchTask struct {
 	conversationID   string
 	newSessionGrant  string
 	usedSearchGrants map[string]bool
+	automatic        bool
 }
 type researchService struct {
 	mu       sync.Mutex
@@ -106,35 +107,71 @@ func (s *researchService) create(w http.ResponseWriter, r *http.Request) {
 		writeChatError(w, 400, "Invalid research request.")
 		return
 	}
-	searchOnly := r.URL.Query().Get("mode") == "search"
+	mode := r.URL.Query().Get("mode")
+	automatic := mode == "auto"
+	searchOnly := automatic || mode == "search"
 	if r.URL.RawQuery != "" && !searchOnly {
 		writeChatError(w, 400, "Invalid research mode.")
 		return
 	}
+	if automatic {
+		if _, remember := explicitMemoryCommand(req.Messages[len(req.Messages)-1].Content); remember {
+			writeChatJSON(w, 200, map[string]any{"task": nil})
+			return
+		}
+	}
 	user, _ := currentAuthUser(r.Context())
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	web, revision, err := s.webForUserLocked(user.ID)
+	if err != nil && !automatic {
+		writeChatError(w, 503, "Research settings are unavailable.")
+		return
+	}
+	if automatic && (err != nil || !web.searchAvailable()) {
+		writeChatJSON(w, 200, map[string]any{"task": nil})
+		return
+	}
 	for id, t := range s.tasks {
 		if !s.now().Before(t.ExpiresAt) && t.Status != "running" {
 			delete(s.tasks, id)
 		}
 	}
 	count := 0
+	var oldestOwned, oldestGlobal *researchTask
 	for _, t := range s.tasks {
 		if t.owner == user.ID {
 			count++
+		}
+		if t.automatic && terminalResearch(t.Status) {
+			if t.owner == user.ID && (oldestOwned == nil || t.ExpiresAt.Before(oldestOwned.ExpiresAt)) {
+				oldestOwned = t
+			}
+			if oldestGlobal == nil || t.ExpiresAt.Before(oldestGlobal.ExpiresAt) {
+				oldestGlobal = t
+			}
+		}
+	}
+	if automatic {
+		// Normal chat can create tasks much more frequently than explicit
+		// research. Keep terminal receipts until capacity requires eviction.
+		if count >= 50 && oldestOwned != nil {
+			delete(s.tasks, oldestOwned.ID)
+			count--
+		}
+		if len(s.tasks) >= 1000 && oldestGlobal != nil {
+			delete(s.tasks, oldestGlobal.ID)
+		}
+		if count >= 50 || len(s.tasks) >= 1000 {
+			writeChatJSON(w, 200, map[string]any{"task": nil})
+			return
 		}
 	}
 	if count >= 50 || len(s.tasks) >= 1000 {
 		writeChatError(w, 429, "Too many research tasks. Try again later.")
 		return
 	}
-	web, revision, err := s.webForUserLocked(user.ID)
-	if err != nil {
-		writeChatError(w, 503, "Research settings are unavailable.")
-		return
-	}
-	t := &researchTask{ID: uuid.NewString(), Status: "pending", ExpiresAt: s.now().Add(researchGrantTTL), SearchProvider: web.searchProvider(), SearchAvailable: web.searchAvailable(), Scope: "public_web", owner: user.ID, digest: researchDigest(req), web: web, configRevision: revision}
+	t := &researchTask{ID: uuid.NewString(), Status: "pending", ExpiresAt: s.now().Add(researchGrantTTL), SearchProvider: web.searchProvider(), SearchAvailable: web.searchAvailable(), Scope: "public_web", owner: user.ID, digest: researchDigest(req), web: web, configRevision: revision, automatic: automatic}
 	if searchOnly {
 		if !t.SearchAvailable {
 			writeChatError(w, 409, "Connect Brave Search in Settings → Web Research before searching.")

@@ -113,13 +113,17 @@ class AgentController(private val store: SessionStore, private val scope: Corout
   val rows=api!!.get("/api/conversations").rows("conversations")
   update { it.copy(conversations=rows,conversation=if(it.conversation==id) "" else it.conversation,messages=if(it.conversation==id) emptyList() else it.messages,title=if(it.conversation==id) "New conversation" else it.title) }
  }
- fun send(content: String, browse: Boolean) = action {
+ fun send(content: String) = action {
   check(state.value.model.isNotBlank()) { "Discover an available model first" }
   val snapshot=state.value
   val request=chatRequest(snapshot.messages,content.trim(),snapshot.model,snapshot.conversation)
   val owner=ChatOwner(epoch,snapshot.conversation,request.text("run_id"),++chatGeneration)
-  if(browse) runResearch(ResearchRun(ResearchFlow(api!!,request),owner))
-  else completeChat(request,api!!.request("POST","/api/chat",request),owner)
+  val client=requireNotNull(api)
+  val flow=ResearchFlow(client,request)
+  val prepared=flow.prepare()
+  if(!owns(owner,request)) return@action
+  if(prepared) runResearch(ResearchRun(flow,owner))
+  else completeChat(request,client.request("POST","/api/chat",request),owner)
  }
  private suspend fun completeChat(request: JsonObject, result: JsonObject, owner: ChatOwner) {
   if(!owns(owner,request)) return
@@ -133,8 +137,6 @@ class AgentController(private val store: SessionStore, private val scope: Corout
   research=run
   val result=try {
    try {
-    flow.prepare()
-    if(!owns(run)) return
     update { it.copy(activeResearch=flow.id,researchPrompt=flow.request.rows("messages").last()) }
     coroutineScope {
      val poll=launch { pollResearch(run) }

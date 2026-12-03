@@ -43,7 +43,7 @@ class NativeFlowTest {
   val args=androidx.test.platform.app.InstrumentationRegistry.getArguments()
   val endpoint=requireNotNull(args.getString("agentFixture")) { "Pass -e agentFixture with the opt-in real-router fixture URL" }
   val controller=AgentController(MemorySessionStore(),CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate))
-  val prompt="Native Android permission acceptance"
+  val prompt="Native Android permission search acceptance"
   val reply="Native acceptance fixture reply. This response traversed the real Agent server and local test provider."
   fun idle() { compose.waitUntil(30000) { !controller.state.value.busy } }
   fun awaitSearch() {
@@ -68,7 +68,7 @@ class NativeFlowTest {
    idle()
    assertTrue(controller.state.value.error,controller.state.value.researchSettings?.flag("configured")==true)
    compose.onNodeWithContentDescription("Back to chat").performClick()
-   compose.onNode(hasText("Request web research") and hasClickAction()).performClick()
+   compose.onNodeWithText("Request web research").assertDoesNotExist()
    compose.onNodeWithTag("composer").performTextInput(prompt)
    compose.onNodeWithTag("send").performClick()
    awaitSearch()
@@ -77,16 +77,21 @@ class NativeFlowTest {
    compose.onNodeWithText("Allow session").performClick()
    idle()
    compose.onNodeWithText(reply).assertIsDisplayed()
-   compose.onNode(hasText("Request web research") and hasClickAction()).assertIsOff()
+   compose.onNodeWithText("Request web research").assertDoesNotExist()
    compose.onNodeWithTag("composer").performTextInput("An ordinary follow-up with a saved search grant")
    compose.onNodeWithTag("send").performClick()
    idle()
+   assertEquals(4,controller.state.value.messages.size)
+   compose.onNodeWithText("Search the public web?").assertDoesNotExist()
    val ordinary=controller.state.value.messages.last()
    assertEquals(reply,ordinary.text("content"))
    compose.runOnUiThread { controller.inspectRun(ordinary.text("run_id")) }
    idle()
-   assertTrue(controller.state.value.run!!.obj("run").text("id").isNotBlank())
-   assertTrue(controller.state.value.run!!.obj("run")["research"] !is kotlinx.serialization.json.JsonObject)
+   val run=controller.state.value.run!!.obj("run")
+   assertEquals(ordinary.text("run_id"),run.text("id"))
+   val research=run.obj("research")
+   assertEquals("public_web_search",research.text("scope"))
+   assertTrue(research.rows("tool_calls").isEmpty())
    compose.runOnUiThread { controller.navigate("chat") }
    compose.onNodeWithContentDescription("Settings").performClick()
    idle()
@@ -97,7 +102,6 @@ class NativeFlowTest {
    settings.performScrollToNode(hasText("No saved search permissions."))
    compose.onNodeWithText("No saved search permissions.").assertIsDisplayed()
    compose.onNodeWithContentDescription("Back to chat").performClick()
-   compose.onNode(hasText("Request web research") and hasClickAction()).performClick()
    compose.onNodeWithTag("composer").performTextInput("A follow-up search needs a new permission")
    compose.onNodeWithTag("send").performClick()
    awaitSearch()
@@ -116,6 +120,7 @@ class NativeFlowTest {
      "/api/conversations" -> "{\"conversations\":[{\"id\":\"c\",\"title\":\"Saved chat\"}]}"
      "/api/conversations/c" -> "{\"messages\":[{\"role\":\"user\",\"content\":\"saved question\"},{\"role\":\"assistant\",\"content\":\"saved answer\",\"run_id\":\"run\"}]}"
      "/api/models" -> "{\"models\":[{\"id\":\"fixture-model\",\"name\":\"Fixture Model\"}]}"
+     "/api/research/tasks" -> if(r.path=="/api/research/tasks?mode=auto") """{"task":null}""" else return MockResponse().setResponseCode(404)
      "/api/chat" -> "{\"reply\":\"Fixture reply\",\"conversation_id\":\"c\",\"run_id\":\"run\"}"
      "/api/auth/status" -> "{\"connected\":false,\"state\":\"disconnected\"}"
      "/api/auth/profiles" -> "{\"active_profile_id\":\"\",\"profiles\":[]}"

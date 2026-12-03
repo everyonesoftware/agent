@@ -35,6 +35,13 @@ func TestSearchPermissionScopes(t *testing.T) {
 			}
 		}
 		prompt := body.Messages[1].Content
+		if prompt == "context to keep" {
+			if len(body.Messages) != 4 || body.Messages[2].Role != "assistant" || body.Messages[3].Content != "answer without search" || !strings.Contains(string(body.Tools), `"web_search"`) {
+				t.Errorf("ordinary context or search tool missing: %+v", body.Messages)
+			}
+			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"Fixture reply"}}]}`)
+			return
+		}
 		if count == 0 || (count == 1 && prompt == "twice") {
 			name, args := "web_search", fmt.Sprintf(`{"query":"query %d"}`, count+1)
 			if prompt == "fetch" {
@@ -66,6 +73,11 @@ func TestSearchPermissionScopes(t *testing.T) {
 	}, fetchFn: func(_ context.Context, _ string) (string, error) { fetches.Add(1); return `{"text":"unexpected"}`, nil }}
 	provider := &openAICompatibleProvider{baseURL: model.URL, model: "fixture", client: model.Client()}
 	h, c, service := researchHarness(t, provider, web)
+	autoPath := "/api/research/tasks?mode=auto"
+	memory := researchRequest(h, c, "POST", autoPath, `{"messages":[{"role":"user","content":"/remember a preference"}]}`)
+	if memory.Code != 200 || strings.TrimSpace(memory.Body.String()) != `{"task":null}` {
+		t.Fatal("explicit memory must bypass search setup", memory.Code, memory.Body)
+	}
 	type task struct {
 		ID, Status, Scope string
 		Pending           *struct{ ID, Query string } `json:"pending_search"`
@@ -81,7 +93,7 @@ func TestSearchPermissionScopes(t *testing.T) {
 	start := func(prompt, conversation string) (string, <-chan *httptest.ResponseRecorder) {
 		t.Helper()
 		payload := fmt.Sprintf(`{"messages":[{"role":"user","content":%q}],"conversation_id":%q}`, prompt, conversation)
-		v := readTask(researchRequest(h, c, "POST", "/api/research/tasks?mode=search", payload), 201)
+		v := readTask(researchRequest(h, c, "POST", autoPath, payload), 201)
 		if v.Scope != "public_web_search" || v.Status != "approved" {
 			t.Fatalf("not a search-only task: %+v", v)
 		}
@@ -138,6 +150,14 @@ func TestSearchPermissionScopes(t *testing.T) {
 			t.Fatalf("grants: %d %s", w.Code, w.Body)
 		}
 		return v.Grants
+	}
+	ordinary := `{"messages":[{"role":"user","content":"context to keep"},{"role":"assistant","content":"earlier reply"},{"role":"user","content":"answer without search"}]}`
+	ordinaryTask := readTask(researchRequest(h, c, "POST", autoPath, ordinary), 201)
+	ordinaryReply := make(chan *httptest.ResponseRecorder, 1)
+	ordinaryReply <- researchRequest(h, c, "POST", "/api/chat", researchWithTask(ordinary, ordinaryTask.ID))
+	finish(ordinaryReply, 200)
+	if searches.Load() != 0 || fetches.Load() != 0 {
+		t.Fatal("ordinary answer triggered tools")
 	}
 	path, ch := start("twice", "")
 	id := pending(path, "query 1")

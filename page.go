@@ -247,8 +247,7 @@ const homePage = `<!doctype html>
     .message-text blockquote { margin: 16px 0; padding: 0 16px; border-left: 2px solid #56645a; color: var(--muted); white-space: pre-wrap; }
     .message-text > :first-child { margin-top: 0; }
     .message-text > :last-child { margin-bottom: 0; }
-    .research-opt-in { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); min-height: 32px; }
-    .research-opt-in input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+
     .research-card { width: fit-content; max-width: calc(100% - 28px); margin: 8px 0 0 28px; padding: 12px; border: 1px solid #46554a; border-radius: 8px; background: #242a26; overflow-wrap: anywhere; }
     .research-card h2 { font-size: 15px; font-weight: 650; margin: 0; }
     .research-card dl { margin: 6px 0 0; }
@@ -273,7 +272,7 @@ const homePage = `<!doctype html>
     .message:has(.research-scope-options:not([hidden])) { padding-bottom: 105px; }
     #research-scope { margin-bottom: 8px; }
     .chat-thread:has(#research-consent:not([hidden])) #research-scope { display: none; }
-    #research-scope .research-actions > span { color: var(--muted); font-size: 12px; }
+
     #research-feedback, #research-control-feedback { font-size: 12px; margin: 7px 0 0; overflow-wrap: anywhere; }
     #research-feedback:empty, #research-control-feedback:empty, #permissions-error:empty { display: none; }
     #permissions-list { padding: 0; margin: 0; list-style: none; }
@@ -664,7 +663,7 @@ const homePage = `<!doctype html>
         </section>
         <section class="settings-card" id="memory-card" aria-labelledby="memory-title">
           <h2 id="memory-title">Memory</h2>
-          <p>Local storage: saved facts are stored on this Agent server for your account. When enabled, they are included in provider context for new chat requests, not public-web research. Only an explicit save or /remember command writes memory; the model cannot save facts autonomously.</p>
+          <p>Local storage: saved facts are stored on this Agent server for your account. When enabled, they are included in the model’s chat context. Brave Search receives only the query covered by your permission, not the full chat or memory. Only an explicit save or /remember command writes memory; the model cannot save facts autonomously.</p>
           <p>Deleting or disabling memory affects future requests only: old chats and traces retain earlier context copies. No retroactive recall of old conversations.</p>
           <label class="memory-toggle" for="memory-enabled"><input id="memory-enabled" type="checkbox" disabled> Include saved memory in new chats</label>
           <p id="memory-status" class="connection-detail" role="status" aria-live="polite">Not loaded</p>
@@ -715,8 +714,8 @@ const homePage = `<!doctype html>
     </section>
     <div class="composer-wrap">
       <p class="notice" id="notice" role="status">Messages and replies are saved to your account after each successful request.</p>
-      <section id="research-scope" aria-label="Active web research" hidden>
-        <div class="research-actions"><span>Public web search</span><button type="button" class="reset" id="research-stop">Stop</button></div>
+      <section id="research-scope" aria-label="Response controls" hidden>
+        <div class="research-actions"><button type="button" class="reset" id="research-stop">Stop</button></div>
         <p id="research-control-feedback" role="status" aria-live="polite"></p>
       </section>
       <section class="research-card" id="research-consent" aria-labelledby="research-consent-title" hidden>
@@ -742,7 +741,6 @@ const homePage = `<!doctype html>
         <button class="composer-resize" id="composer-resize" type="button" aria-label="Resize message box" title="Drag upward to expand; use Up and Down arrow keys" aria-controls="message-input"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M7.5 3.5l5 5M11.5 3.5l1 1"/></svg></button>
         <label class="visually-hidden" for="model-select">Model</label>
         <select class="model-select" id="model-select" disabled><option value="">Loading models…</option></select>
-        <label class="research-opt-in"><input type="checkbox" id="research-toggle"> Research public web</label>
         <button class="send" id="send-button" type="submit">Send</button>
       </form>
       <p class="hint">Enter to send · Shift+Enter for a new line</p>
@@ -843,7 +841,7 @@ const homePage = `<!doctype html>
       const conversation = [];
       let busy = false;
       let researchFlow = false;
-      let researchModelWasDisabled = false;
+      let modelsAvailable = false;
       let loadingConversation = false;
       let conversationVersion = 0;
       let savedConversations = [];
@@ -958,7 +956,9 @@ const homePage = `<!doctype html>
       function renderRunMemory(run) {
         const target = runElement('memory'); target.replaceChildren();
         const memory = run.context?.memory;
-        if (run.research) { target.append(runNode('p', 'Excluded from public-web research. Saved memory was not sent.')); return; }
+        if (run.research && run.research.history_policy !== 'chat_context_for_model_query_only_for_search') {
+          target.append(runNode('p', 'Excluded from public-web research. Saved memory was not sent.')); return;
+        }
         if (!memory) { target.append(runNode('p', 'None recorded. Older runs may not capture memory.')); return; }
         if (!memory.enabled) { target.append(runNode('p', 'Disabled. No saved memory sent.')); return; }
         const entries = Array.isArray(memory.entries) ? memory.entries : [];
@@ -978,7 +978,8 @@ const homePage = `<!doctype html>
         runElement('meta').textContent = [run.id, run.model || 'Model not selected', runDuration(run.duration_ms), 'Read-only'].join(' · ');
         const events = runElement('events'); events.replaceChildren();
         for (const event of Array.isArray(run.events) ? run.events : []) {
-          const titles = {context:'Context prepared',consent:'Research permission approved',tool:'Public-web tool call',provider:'Model request started',completed:'Response received',failed:'Request failed',interrupted:'Run interrupted',cancelled:'Research cancelled'};
+          const consentTitle = run.research?.history_policy === 'chat_context_for_model_query_only_for_search' ? 'Optional search available' : 'Research permission approved';
+          const titles = {context:'Context prepared',consent:consentTitle,tool:'Public-web tool call',provider:'Model request started',completed:'Response received',failed:'Request failed',interrupted:'Run interrupted',cancelled:'Research cancelled'};
           const title = Object.hasOwn(titles, event.name) ? titles[event.name] : event.name;
           const kind = ['cancelled','rejected','interrupted'].includes(event.state) ? 'failed' : ['completed','running','failed'].includes(event.state) ? event.state : '';
           const row = runNode('div', undefined, 'run-event ' + kind);
@@ -2946,10 +2947,9 @@ const homePage = `<!doctype html>
         document.getElementById('new-chat').disabled = locked;
         for (const button of conversationList.querySelectorAll('.session')) button.disabled = locked;
         form.setAttribute('aria-busy', String(locked));
-        researchToggle.disabled = locked;
         settingsButton.disabled = researchFlow;
         document.getElementById('logout-button').disabled = researchFlow;
-        if (researchFlow) modelSelect.disabled = true;
+        modelSelect.disabled = researchFlow || !modelsAvailable;
       }
 
       function historyGroup(seconds) {
@@ -3058,7 +3058,6 @@ const homePage = `<!doctype html>
 
       async function loadConversation(item) {
         if (busy || loadingConversation) return;
-        researchToggle.checked = false;
         showSettings(false);
         loadingConversation = true;
         const version = ++conversationVersion;
@@ -3365,15 +3364,15 @@ const homePage = `<!doctype html>
           modelSelect.value = result.models.some(model => model.id === preferredModel)
             ? preferredModel
             : modelSelect.options[0].value;
-          modelSelect.disabled = false;
+          modelsAvailable = true;
         } catch (_) {
           modelSelect.replaceChildren(new Option('Models unavailable', ''));
-          modelSelect.disabled = true;
+          modelsAvailable = false;
           if (ready) {
             connectionStatus.hidden = false;
             connectionStatus.textContent = 'Connected to ChatGPT, but its model list could not be loaded.';
           }
-        }
+        } finally { setInteractionState(); }
       }
 
       checkConnectionButton.addEventListener('click', async function () {
@@ -3574,7 +3573,7 @@ const homePage = `<!doctype html>
       });
 
       const researchEl = id => document.getElementById('research-' + id);
-      const researchToggle = researchEl('toggle'), researchConsent = researchEl('consent');
+      const researchConsent = researchEl('consent');
       const researchConsentHome = researchConsent.parentElement;
       const researchApprove = researchEl('approve'), researchCancel = researchEl('cancel');
       const researchScopeToggle = researchEl('scope-toggle'), researchOptions = researchEl('scope-options');
@@ -3749,32 +3748,34 @@ const homePage = `<!doctype html>
         const requestMessages = conversation.slice(-39).concat([{ role: 'user', content: content }]);
         const request = Object.freeze({ messages: Object.freeze(requestMessages.map(message => Object.freeze(Object.assign({}, message)))), model: modelSelect.value, conversation_id: conversationId, run_id: runID, omitted_messages: omittedConversationMessages + Math.max(0, conversation.length - 39) });
         let researchTaskID = '';
-        const optedIn = researchToggle.checked;
-        researchToggle.checked = false;
-        if (optedIn) {
-          researchModelWasDisabled = modelSelect.disabled;
-          researchFlow = true;
-          closeMemorySuggestions(false);
-          busy = true;
-          input.disabled = true;
-          setInteractionState();
-          setConversationNotice('Preparing web search…');
-          notice.classList.remove('error');
-          try {
-            const {task} = await researchAPI('/api/research/tasks?mode=search', request);
-            if (!task?.id || task.status !== 'approved' || task.scope !== 'public_web_search') throw new Error('Web search could not be prepared.');
-            if (!task.search_available) throw new Error('Configure Brave Search in Settings before using web search.');
+        const releaseResearchLock = () => {
+          researchFlow = false;
+          input.disabled = false;
+        };
+        researchFlow = true;
+        closeMemorySuggestions(false);
+        busy = true;
+        input.disabled = true;
+        setInteractionState();
+        setConversationNotice('Preparing response…');
+        notice.classList.remove('error');
+        try {
+          const {task} = await researchAPI('/api/research/tasks?mode=auto', request);
+          if (task !== null) {
+            if (typeof task?.id !== 'string' || !task.id || task.status !== 'approved' || task.scope !== 'public_web_search' || task.search_available !== true) {
+              throw new Error('Web search could not be prepared.');
+            }
             researchTaskID = task.id;
-          } catch (error) {
-            showError(error.message || 'Web search could not be prepared.');
-            researchFlow = false;
-            modelSelect.disabled = researchModelWasDisabled;
-            input.disabled = busy = false;
-            setInteractionState();
-            input.focus();
-            return;
           }
+        } catch (error) {
+          showError(error.message || 'The response could not be prepared.');
+          releaseResearchLock();
+          busy = false;
+          setInteractionState();
+          input.focus();
+          return;
         }
+        if (!researchTaskID) releaseResearchLock();
 
         const welcome = document.getElementById('welcome');
         if (welcome) welcome.remove();
@@ -3783,7 +3784,6 @@ const homePage = `<!doctype html>
         pendingRuns.add(runID);
         attachRun(thinking, runID);
         input.value = '';
-        busy = true;
         setInteractionState();
         setConversationNotice('Waiting for the model…');
         notice.classList.remove('error');
@@ -3843,7 +3843,7 @@ const homePage = `<!doctype html>
         } finally {
           pendingRuns.delete(runID);
           if (inspectedRun === runID) { clearTimeout(runTimer); if (runController) { stopRunPolling(); } void readRun(); }
-          if (optedIn) { researchFlow = false; modelSelect.disabled = researchModelWasDisabled; input.disabled = false; }
+          if (researchExecution) releaseResearchLock();
           busy = false;
           setInteractionState();
           if (settingsPanel.hidden && runPanel.hidden) input.focus();
@@ -3859,7 +3859,6 @@ const homePage = `<!doctype html>
 
       document.getElementById('new-chat').addEventListener('click', function () {
         if (busy || loadingConversation) return;
-        researchToggle.checked = false;
         showSettings(false);
         conversationVersion++;
         closeRunInspector(false);

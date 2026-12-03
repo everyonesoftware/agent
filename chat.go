@@ -113,8 +113,12 @@ func chatHandlerWithResearch(provider modelProvider, accounts *accountStore, res
 		}
 		now := time.Now()
 		messages := append([]chatMessage{{Role: "system", Content: instructionsAt(now)}}, request.Messages...)
+		automaticSearch := task != nil && task.automatic
+		if automaticSearch {
+			messages[0].Content = automaticSearchInstructions(now)
+		}
 		var memory *MemorySnapshot
-		if accounts != nil && task == nil && !remember {
+		if accounts != nil && (task == nil || automaticSearch) && !remember {
 			snapshot, err := accounts.memorySnapshot(user)
 			if err != nil {
 				writeChatError(w, 500, "Memory could not be loaded. No model request was sent; try again.")
@@ -126,7 +130,7 @@ func chatHandlerWithResearch(provider modelProvider, accounts *accountStore, res
 			memory = &snapshot
 			messages[0].Content += memoryInstructions(snapshot)
 		}
-		if task != nil {
+		if task != nil && !automaticSearch {
 			messages = []chatMessage{{Role: "system", Content: researchInstructions(now, task.SearchAvailable, task.Scope == publicWebSearchScope)}, request.Messages[len(request.Messages)-1]}
 		}
 		var capture *runCapture
@@ -156,13 +160,20 @@ func chatHandlerWithResearch(provider modelProvider, accounts *accountStore, res
 				c.researchBudget = 16 << 10
 				basis, note := "explicit_task_approval", "Explicit task approval: public web only; earlier chat history excluded"
 				searchOnly := task.Scope == publicWebSearchScope
+				historyPolicy := "final_user_message_only"
 				if searchOnly {
 					basis, note = "search_permission_required", "Search only: each call requires a matching grant; earlier chat history excluded"
 				}
-				c.run.Research = &RunResearch{TaskID: task.ID, Scope: task.Scope, ConsentBasis: basis, HistoryPolicy: "final_user_message_only", ExpiresAt: task.ExpiresAt}
+				if automaticSearch {
+					note = "Optional public search: each query requires a matching grant; only the approved query is sent to the search provider"
+					historyPolicy = "chat_context_for_model_query_only_for_search"
+				}
+				c.run.Research = &RunResearch{TaskID: task.ID, Scope: task.Scope, ConsentBasis: basis, HistoryPolicy: historyPolicy, ExpiresAt: task.ExpiresAt}
 				c.run.Events = append(c.run.Events, RunEvent{"consent", note, now, "completed"})
 				c.run.Context.Tools = researchToolSet(task.SearchAvailable, !searchOnly, false)
-				c.run.Context.OmittedMessages += len(request.Messages) - 1
+				if !automaticSearch {
+					c.run.Context.OmittedMessages += len(request.Messages) - 1
+				}
 				c.persist()
 			}
 		}

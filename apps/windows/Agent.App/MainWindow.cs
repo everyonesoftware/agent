@@ -48,7 +48,7 @@ public sealed partial class MainWindow:Window
         updates.Changed+=status=>DispatcherQueue.TryEnqueue(()=>RenderUpdates(status));
 
         Hook("Login",()=>LoginAsync(false));Hook("Register",()=>LoginAsync(true));
-        Hook("NewChat",()=>{chat.Reset();C<TextBox>("Composer").Text="";C<CheckBox>("ResearchToggle").IsChecked=false;RenderMessages();UpdateActiveConversation();ShowSettings(false);return Task.CompletedTask;});
+        Hook("NewChat",()=>{chat.Reset();C<TextBox>("Composer").Text="";RenderMessages();UpdateActiveConversation();ShowSettings(false);return Task.CompletedTask;});
         Hook("SettingsNav", async () =>
         {
             if (busy) return;
@@ -98,7 +98,7 @@ public sealed partial class MainWindow:Window
         foreach(string name in new[]{"SaveBraveKey","CheckBraveKey","RemoveBraveKey","SaveBudget"})C<Button>(name).IsEnabled=!busy&&accountView.IsLoaded(SettingsSection.Research);
         foreach(string name in new[]{"AddMemory","ExportMemory"})C<Button>(name).IsEnabled=!busy&&accountView.IsLoaded(SettingsSection.Memory);
         C<Button>("ResetPassword").IsEnabled=!busy&&accountView.IsLoaded(SettingsSection.Account);
-        C<ListView>("History").IsEnabled=!busy;C<ComboBox>("Accounts").IsEnabled=!busy&&accountView.IsLoaded(SettingsSection.Provider);C<TextBox>("Composer").IsEnabled=!busy;C<ComboBox>("Models").IsEnabled=!busy;C<CheckBox>("ResearchToggle").IsEnabled=!busy;C<ToggleSwitch>("MemoryEnabled").IsEnabled=!busy&&accountView.IsLoaded(SettingsSection.Memory);
+        C<ListView>("History").IsEnabled=!busy;C<ComboBox>("Accounts").IsEnabled=!busy&&accountView.IsLoaded(SettingsSection.Provider);C<TextBox>("Composer").IsEnabled=!busy;C<ComboBox>("Models").IsEnabled=!busy;C<ToggleSwitch>("MemoryEnabled").IsEnabled=!busy&&accountView.IsLoaded(SettingsSection.Memory);
         RenderSearchControls();
         SetPermissionActions();
     }
@@ -126,7 +126,6 @@ public sealed partial class MainWindow:Window
                 foreach(string name in new[]{"Messages","MemoryEntries","AllowanceWindows"})C<StackPanel>(name).Children.Clear();
                 C<StackPanel>("AllowanceWindows").Visibility=Visibility.Collapsed;
                 C<ComboBox>("Accounts").Visibility=Visibility.Collapsed;
-                C<CheckBox>("ResearchToggle").IsChecked=false;
                 foreach(string name in new[]{"BudgetEnabled","MemoryEnabled"})C<ToggleSwitch>(name).IsOn=false;
                 C<NumberBox>("BudgetMaximum").Value=double.NaN;C<ComboBox>("BudgetPeriod").SelectedIndex=-1;
                 C<StackPanel>("DeviceLogin").Visibility=Visibility.Collapsed;
@@ -182,7 +181,7 @@ public sealed partial class MainWindow:Window
     private async Task LoadConversationAsync(string id)
     {
         var c=Need();long epoch=accountEpoch;var result=await c.GetAsync("/api/conversations/"+Wire.Segment(id),accountLifetime.Token);if(!IsCurrentSession(c,epoch))return;
-        chat.Load(id,result);chatTitle=result["conversation"].Text("title","Conversation");C<CheckBox>("ResearchToggle").IsChecked=false;RenderMessages(result.Items("messages").ToArray());UpdateActiveConversation();ShowSettings(false);
+        chat.Load(id,result);chatTitle=result["conversation"].Text("title","Conversation");RenderMessages(result.Items("messages").ToArray());UpdateActiveConversation();ShowSettings(false);
     }
     private void RenderMessages(JsonNode[]? stored=null)
     {
@@ -218,13 +217,9 @@ public sealed partial class MainWindow:Window
         string model=(C<ComboBox>("Models").SelectedItem as ComboBoxItem)?.Tag as string??"";
         var c=Need();long epoch=accountEpoch,revision=chat.Revision;chat.Messages.Add(new("user",content));ChatRequest payload;
         try{payload=chat.CreateRequest(model);}catch{chat.Messages.RemoveAt(chat.Messages.Count-1);throw;}
-        var researchToggle = C<CheckBox>("ResearchToggle");
-        bool browse = researchToggle.IsChecked == true;
-        researchToggle.IsChecked = false;
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(accountLifetime.Token);
         request = operation;
-        var turn = browse
-            ? new SearchTurn(c, epoch, revision, operation, new ResearchSearch(c, payload)) : null;
+        var turn = new SearchTurn(c, epoch, revision, operation, new ResearchSearch(c, payload));
         searchTurn = turn;
         bool submitted = false;
         Task watcher = Task.CompletedTask;
@@ -232,25 +227,23 @@ public sealed partial class MainWindow:Window
         SetBusy();
         try
         {
-            if (turn is not null)
+            await turn.Protocol.PrepareAsync(operation.Token);
+            if (!OwnsSearchTurn(turn)) return;
+            turn.Prepared = true;
+            if (turn.CancelBeforeStart)
             {
-                await turn.Protocol.PrepareAsync(operation.Token);
-                if (!OwnsSearchTurn(turn)) return;
-                turn.Prepared = true;
-                if (turn.CancelBeforeStart) { await CancelTurnAsync(); return; }
+                if (turn.Protocol.HasTask) await CancelTurnAsync();
+                return;
             }
             C<TextBox>("Composer").Text="";RenderMessages();
             submitted = true;
-            var response = turn is null ? c.PostAsync("/api/chat",payload,operation.Token) : turn.Protocol.ChatAsync(operation.Token);
-            if (turn is not null) watcher = WatchSearchAsync(turn, response, polling.Token);
+            var response = turn.Protocol.ChatAsync(operation.Token);
+            if (turn.Protocol.HasTask) watcher = WatchSearchAsync(turn, response, polling.Token);
             var reply = await response;
-            if (turn is not null)
-            {
-                turn.Finishing = true;
-                RenderSearchControls();
-                await turn.StopWork;
-                if (turn.Cancelled) return;
-            }
+            turn.Finishing = true;
+            RenderSearchControls();
+            await turn.StopWork;
+            if (turn.Cancelled) return;
             if(!IsCurrentSession(c,epoch)||!chat.AcceptReply(revision,reply))return;RenderMessages();
             if(C<StackPanel>("Messages").Children.LastOrDefault() is Border b&&b.Child is StackPanel s&&reply.Text("run_id")!="")AddInspector(s,reply.Text("run_id"));
             await RefreshHistoryAsync();
@@ -258,32 +251,26 @@ public sealed partial class MainWindow:Window
         catch (SessionExpiredException) { throw; }
         catch
         {
-            if (turn is not null)
-            {
-                turn.Finishing = true;
-                RenderSearchControls();
-                await turn.StopWork;
-                if (turn.Cancelled || (turn.CancelBeforeStart && !submitted)) return;
-            }
+            turn.Finishing = true;
+            RenderSearchControls();
+            await turn.StopWork;
+            if (turn.Cancelled || (turn.CancelBeforeStart && !submitted)) return;
             if(IsCurrentSession(c,epoch)&&submitted)Notify("The message was not confirmed. Check saved history before resending; no automatic retry was sent.");
             throw;
         }
         finally
         {
             polling.Cancel();
-            if (turn is not null)
+            turn.Finishing = true;
+            await Task.WhenAll(watcher, turn.AllowWork, turn.StopWork);
+            if (OwnsSearchTurn(turn))
             {
-                turn.Finishing = true;
-                await Task.WhenAll(watcher, turn.AllowWork, turn.StopWork);
-                if (OwnsSearchTurn(turn))
+                if (!submitted || turn.Cancelled)
                 {
-                    if (!submitted || turn.Cancelled)
-                    {
-                        chat.Messages.RemoveAt(chat.Messages.Count - 1);
-                        if (submitted) { C<TextBox>("Composer").Text = content; RenderMessages(); }
-                    }
-                    ClearSearchConsent();
+                    chat.Messages.RemoveAt(chat.Messages.Count - 1);
+                    if (submitted) { C<TextBox>("Composer").Text = content; RenderMessages(); }
                 }
+                ClearSearchConsent();
             }
             if (request == operation) request = null;
             if (!closed) SetBusy();

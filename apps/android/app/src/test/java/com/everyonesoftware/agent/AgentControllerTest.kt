@@ -57,23 +57,72 @@ class AgentControllerTest {
   """.trimIndent()
   private fun AgentController.offer(): ResetOffer? = state.value.let { resetOffer(it,it.resetCredits(java.time.Instant.now().epochSecond)) }
  }
- @Test fun researchStartsWithSearchOnlyModeAndExactChatRequest() = runBlocking {
+ @Test fun configuredSendPreparesSearchWithExactChatRequestButDoesNotRequireConsent() = runBlocking {
   Fixture(this).use { f ->
    f.login()
    f.handler={ r -> when(r.requestUrl!!.encodedPath) {
-    "/api/research/tasks" -> response("""{"task":{"id":"task","scope":"public_web_search","status":"approved","search_available":true}}""")
+    "/api/research/tasks" -> response(searchReady,201)
     "/api/research/tasks/task" -> response("""{"task":{"id":"task","status":"running"}}""")
     "/api/chat" -> response("""{"reply":"No search needed","conversation_id":"new"}""")
     else -> null
    } }
-   f.controller.send("Research this",true)!!.join()
+   f.controller.send("Hello")!!.join()
    val create=f.requests.single { it.requestUrl!!.encodedPath=="/api/research/tasks" }
-   assertEquals("/api/research/tasks?mode=search",create.path)
+   assertEquals("/api/research/tasks?mode=auto",create.path)
    val chat=parseObject(f.requests.single { it.path=="/api/chat" }.body.readUtf8())
    assertEquals("task",chat.text("research_task_id"))
    assertEquals(parseObject(create.body.readUtf8()),JsonObject(chat.filterKeys { it!="research_task_id" }))
    assertEquals("No search needed",f.controller.state.value.messages.last().text("content"))
-   assertFalse(f.requests.any { it.path?.endsWith("/approve")==true })
+   assertNull(f.controller.state.value.pendingResearch)
+   assertFalse(f.requests.any { it.path?.endsWith("/approve")==true || it.path?.endsWith("/search")==true })
+  }
+ }
+ @Test fun explicitNullPreparationFallsBackWithExactOrdinaryChatRequest() = runBlocking {
+  for(prompt in listOf("Check current headlines", "/remember I like tea")) Fixture(this).use { f ->
+   f.login()
+   f.handler={ r -> when(r.path) {
+    "/api/research/tasks?mode=auto" -> response("""{"task":null}""")
+    "/api/chat" -> response("""{"reply":"Ordinary reply"}""")
+    else -> null
+   } }
+   f.controller.send(prompt)!!.join()
+   val writes=f.requests.filter { it.method=="POST" && it.path!="/api/auth/login" }
+   assertEquals(listOf("/api/research/tasks?mode=auto","/api/chat"),writes.map { it.path })
+   val chat=parseObject(writes[1].body.readUtf8())
+   assertEquals(parseObject(writes[0].body.readUtf8()),chat)
+   assertEquals(prompt,chat.rows("messages").last().text("content"))
+   assertFalse(chat.containsKey("research_task_id"))
+   assertEquals("Ordinary reply",f.controller.state.value.messages.last().text("content"))
+  }
+ }
+ @Test fun olderServerExplicitlyRejectingAutoFallsBackWithoutATask() = runBlocking {
+  Fixture(this).use { f ->
+   f.login()
+   f.handler={ r -> when(r.path) {
+    "/api/research/tasks?mode=auto" -> response("""{"error":"Invalid research mode."}""",400)
+    "/api/chat" -> response("""{"reply":"Older server reply"}""")
+    else -> null
+   } }
+   f.controller.send("Hello")!!.join()
+   val writes=f.requests.filter { it.method=="POST" && it.path!="/api/auth/login" }
+   assertEquals(listOf("/api/research/tasks?mode=auto","/api/chat"),writes.map { it.path })
+   val chat=parseObject(writes[1].body.readUtf8())
+   assertEquals(parseObject(writes[0].body.readUtf8()),chat)
+   assertFalse(chat.containsKey("research_task_id"))
+   assertEquals("Older server reply",f.controller.state.value.messages.last().text("content"))
+  }
+ }
+ @Test fun failedOrMissingPreparationNeverFallsBackOrRetries() = runBlocking {
+  val failures=listOf(response("{}"), response("""{"error":"Invalid research request."}""",400),
+   response("""{"error":"Invalid research mode."}""",503), MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+  for(failure in failures) Fixture(this).use { f ->
+   f.login()
+   f.handler={ r -> if(r.path=="/api/research/tasks?mode=auto") failure else null }
+   f.controller.send("Hello")!!.join()
+   val writes=f.requests.filter { it.method=="POST" && it.path!="/api/auth/login" }
+   assertEquals(listOf("/api/research/tasks?mode=auto"),writes.map { it.path })
+   assertTrue(f.controller.state.value.error.isNotBlank())
+   assertTrue(f.controller.state.value.messages.isEmpty())
   }
  }
  @Test fun resetSummarySeparatesIncompleteMissingAndZeroAndUsesEasternTime() = runBlocking {
@@ -231,12 +280,12 @@ class AgentControllerTest {
    try {
     f.login()
     f.handler={ r -> when(r.path) {
-     "/api/research/tasks?mode=search" -> response(searchReady)
+     "/api/research/tasks?mode=auto" -> response(searchReady,201)
      "/api/research/tasks/task" -> response(searchPending)
      "/api/chat" -> { chat.await(5,TimeUnit.SECONDS); response("""{"reply":"stale reply"}""") }
      else -> null
     } }
-    val owner=f.controller.send("research",true)!!
+    val owner=f.controller.send("research")!!
     until { f.controller.state.value.pendingResearch!=null }
     val search=f.controller.state.value.pendingResearch!!
     f.controller.changeServer()
@@ -255,14 +304,14 @@ class AgentControllerTest {
    try {
     f.login()
     f.handler={ r -> when(r.path) {
-     "/api/research/tasks?mode=search" -> response(searchReady)
+     "/api/research/tasks?mode=auto" -> response(searchReady,201)
      "/api/research/tasks/task" -> response(searchPending)
      "/api/research/tasks/task/search" -> { approval.await(5,TimeUnit.SECONDS); response("""{"task":{"id":"task"}}""") }
      "/api/research/tasks/task/stop" -> { chat.countDown(); response("""{"task":{"id":"task","status":"cancelled"}}""") }
      "/api/chat" -> { chat.await(5,TimeUnit.SECONDS); response("""{"reply":"stale reply"}""") }
      else -> null
     } }
-    val owner=f.controller.send("research",true)!!
+    val owner=f.controller.send("research")!!
     until { f.controller.state.value.pendingResearch!=null }
     val search=f.controller.state.value.pendingResearch!!
     assertEquals("  precise query  ",search.query)
@@ -362,18 +411,18 @@ class AgentControllerTest {
    try {
     f.login()
     f.handler={ r -> when(r.path) {
-     "/api/research/tasks?mode=search" -> response(searchReady)
+     "/api/research/tasks?mode=auto" -> response(searchReady,201)
      "/api/research/tasks/task" -> response(searchPending)
      "/api/research/tasks/task/stop" -> response("{\"task\":{\"id\":\"task\",\"status\":\"$terminal\"}}")
      "/api/chat" -> { release.await(5,TimeUnit.SECONDS); response("{\"reply\":\"late research\",\"conversation_id\":\"old\"}") }
      else -> null
     } }
-    val owner=f.controller.send("research question",true)!!
+    val owner=f.controller.send("research question")!!
     until { f.controller.state.value.pendingResearch!=null }
     val stop=f.controller.endResearch("task")!!; stop.join()
     assertFalse(f.requests.any { it.path=="/api/research/tasks/task/search" })
     assertTrue("Stop must not release the original chat mutation gate ($terminal)",f.controller.state.value.busy)
-    assertNull(f.controller.send("new question",false))
+    assertNull(f.controller.send("new question"))
     f.controller.newChat()
     assertNull(f.controller.openConversation(json("id" to "new")))
     release.countDown(); owner.join(); f.idle()
@@ -391,14 +440,14 @@ class AgentControllerTest {
    try {
     f.login()
     f.handler={ r -> when(r.path) {
-     "/api/research/tasks?mode=search" -> response(searchReady)
+     "/api/research/tasks?mode=auto" -> response(searchReady,201)
      "/api/research/tasks/task" -> response(searchPending)
      "/api/research/tasks/task/stop" -> if(stops.incrementAndGet()==1) response("""{"error":"Stop unavailable"}""",503)
       else { release.countDown(); response("""{"task":{"id":"task","status":"cancelled"}}""") }
      "/api/chat" -> { release.await(5,TimeUnit.SECONDS); response("""{"error":"Research was stopped"}""",409) }
      else -> null
     } }
-    val owner=f.controller.send("research question",true)!!
+    val owner=f.controller.send("research question")!!
     until { f.controller.state.value.pendingResearch!=null }
     f.controller.endResearch("task")!!.join()
     assertEquals("task",f.controller.state.value.activeResearch)

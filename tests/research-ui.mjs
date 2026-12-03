@@ -41,6 +41,7 @@ let connectionDelay = 0;
 let authorizationFailure = false;
 let authorizationDelay = 0;
 let modelsDelay = 0;
+let holdModels = null;
 let remoteRevoked = true;
 let runReadFailure = false;
 const runs = new Map();
@@ -184,8 +185,10 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname === '/api/research/tasks' && req.method === 'POST') {
     let text=''; for await (const chunk of req) text+=chunk; call.payload=JSON.parse(text);
-    if (url.search!=='?mode=search') { json(400,{error:'Expected search mode.'}); return; }
-    if (!searchAvailable) { json(409,{error:'Configure Brave Search in Settings before using web search.'}); return; }
+    if (url.search!=='?mode=auto') { json(400,{error:'Expected automatic search preparation.'}); return; }
+    const content=call.payload.messages.at(-1).content;
+    if (content==='Keep this draft after preparation fails') { json(503,{error:'Search preparation unavailable.'}); return; }
+    if (!searchAvailable || content==='/remember The fixture only') { json(200,{task:null}); return; }
     const task={id:'task-'+(++researchSequence),status:'approved',search_available:true,scope:'public_web_search'};
     researchTasks.set(task.id,{task,release:null}); json(201,{task}); return;
   }
@@ -220,6 +223,7 @@ const server = createServer(async (req, res) => {
     json(404,{error:'Unexpected research write: '+action}); return;
   }
   if (url.pathname === '/api/models') {
+    if (holdModels) await new Promise(resolve=>{holdModels.release=resolve;});
     await new Promise(resolve => setTimeout(resolve, modelsDelay));
     json(modelsFailure ? 503 : 200, modelsFailure ? { error: 'Fixture models unavailable' } : { models: [{ id: 'test-one', name: 'Test model one' }, { id: 'test-two', name: 'Test model two' }] }); return;
   }
@@ -244,7 +248,7 @@ const server = createServer(async (req, res) => {
       const record=researchTasks.get(payload.research_task_id);
       if (record.task.status!=='approved') { json(409,{error:'Task not approved.'}); return; }
       record.task.status='running';
-      if (!payload.messages.at(-1).content.includes('no tool')) {
+      if (payload.messages.at(-1).content !== 'Tell me a joke') {
         record.task.pending_search={id:record.task.id+'-query',query};
         await new Promise(resolve=>{ record.release=resolve; });
       }
@@ -256,15 +260,18 @@ const server = createServer(async (req, res) => {
     if (payload.run_id) {
       const run = fixtureRun(payload.run_id, chatFailure ? 'failed' : 'completed', payload.messages);
       if (payload.research_task_id) {
-        run.research = {task_id:payload.research_task_id,scope:'public_web_search',consent_basis:'search_permission_required',history_policy:'final_user_message_only'};
+        run.research = {task_id:payload.research_task_id,scope:'public_web_search',consent_basis:'search_permission_required',history_policy:'chat_context_for_model_query_only_for_search'};
+        run.context.memory = {enabled:true,entries:[{category:'user',content:'Fixture context only for the model'}]};
         run.context.tools = [{type:'function',function:{name:'web_search'}}];
+        run.events.push({name:'consent',detail:'Optional public search: each query requires a matching grant',at:run.started_at,state:'completed'});
+      }
+      if (payload.research_task_id && payload.messages.at(-1).content !== 'Tell me a joke') {
         run.model_calls = [
           {index:1,provider:'fixture',model:'test-one',state:'completed',request:{messages:[{role:'user',content:'initial research input'}]},response:{tool_calls:[{Name:'web_search',Arguments:'{"query":"fixture source"}'}]}},
           {index:2,provider:'fixture',model:'test-one',state:'completed',request:{messages:[{role:'tool',content:'retrieved fixture evidence'}]},response:{text:'fixture synthesis'}},
         ];
         run.tool_calls = [{id:'search-1',name:'web_search',state:'completed',consent_basis:'search_'+calls.findLast(c=>c.path==='/api/research/tasks/'+payload.research_task_id+'/search')?.payload?.scope,arguments:'{"query":"fixture source"}',result:'<script>window.unsafeResearch=true</script> retrieved fixture evidence',truncated:true}];
         run.capture_omitted_fields = 1;
-        run.events.push({name:'consent',detail:'Search permission required',at:run.started_at,state:'completed'});
       }
       runs.set(payload.run_id, run);
     }
@@ -358,9 +365,9 @@ try {
   await viewport(1280, 850);
   await cdp('Page.navigate', { url: origin });
   await expectEventually("!document.querySelector('#chat-app').hidden && !document.querySelector('#model-select').disabled", 'Workspace missing');
-  ok(await js("!!document.querySelector('#research-toggle') && !document.querySelector('#research-toggle').checked"), 'Research is an explicit per-task opt-in, off by default');
+  ok(await js("!document.querySelector('#chat-form input[type=checkbox], #research-toggle')"), 'The composer has no search checkbox');
   ok(!calls.some(c=>c.path.startsWith('/api/research')), 'Normal chat initialization creates no research tasks or approval requests');
-  const send = content => js(`document.querySelector('#research-toggle').checked=true;document.querySelector('#message-input').value=${JSON.stringify(content)};document.querySelector('#chat-form').requestSubmit()`);
+  const send = content => js(`document.querySelector('#message-input').value=${JSON.stringify(content)};document.querySelector('#send-button').click()`);
   const pendingSearch = () => expectEventually("!document.querySelector('#research-consent').hidden && !document.querySelector('#research-approve').disabled", 'Inline search consent missing');
   const done = () => expectEventually("!document.querySelector('#send-button').disabled", 'Response did not settle');
   const key = async (key, code=key, extra={}) => {
@@ -369,7 +376,7 @@ try {
   };
   const searchWrites = () => calls.filter(c=>c.method==='POST' && c.path.endsWith('/search'));
   const chatCalls = () => calls.filter(c=>c.path==='/api/chat');
-  await send('Find a public source; this is not the model query');
+  await send('Tell me about the town library');
   await pendingSearch();
   assert.equal(await js("document.querySelector('#research-consent-title').textContent"), 'Search the public web?', 'The pending model query, not the whole task, needs approval');
   assert.equal(await js("document.querySelector('#research-consent dt').textContent"), 'Query to send to Brave Search');
@@ -377,9 +384,10 @@ try {
   ok(await js("!!document.querySelector('#messages .assistant #research-consent') && !document.querySelector('#research-consent img')"), 'Consent shows the exact inert model query inline in the assistant turn');
   ok(chatCalls().length===1 && searchWrites().length===0, 'The model starts before explicit Brave approval; no search does');
   const prepared=calls.find(c=>c.path==='/api/research/tasks');
-  assert.equal(prepared.query,'?mode=search');
+  assert.equal(prepared.query,'?mode=auto');
+  assert.ok(calls.indexOf(prepared)<calls.indexOf(chatCalls()[0]),'Preparation precedes chat');
   assert.deepEqual(chatCalls()[0].payload,{...prepared.payload,research_task_id:'task-1'});
-  ok(await js("document.querySelector('#research-toggle').disabled && document.querySelector('#model-select').disabled && document.querySelector('#settings-button').disabled"), 'Pending consent locks response identity and navigation');
+  ok(await js("document.querySelector('#message-input').disabled && document.querySelector('#model-select').disabled && document.querySelector('#settings-button').disabled"), 'Pending consent locks response identity and navigation');
   for (const [width,height] of [[1280,850],[390,640],[320,640]]) {
     await viewport(width,height);
     await js("document.querySelector('#research-consent').scrollIntoView({block:'nearest'})");
@@ -425,11 +433,12 @@ try {
   holdChat.release(); holdChat=null;
   await done();
   assert.deepEqual(searchWrites().map(c=>c.payload),[{id:'task-1-query',scope:'session'}]);
-  ok(await js("!document.querySelector('#messages').textContent.includes('Allowed ·') && !document.querySelector('#research-toggle').checked"), 'Completion has no routine approval receipt and resets opt-in');
+  ok(await js("!document.querySelector('#messages').textContent.includes('Allowed ·')"), 'Completion has no routine approval receipt');
   await js("Array.from(document.querySelectorAll('.inspect-run')).at(-1).click()");
   await expectEventually("document.querySelector('#run-state').textContent==='Completed'", 'Research inspector missing');
   await click('#run-tab-context');
   ok(await js("document.querySelector('#run-context-values').textContent.includes('web_search') && !document.querySelector('#run-context-values').textContent.includes('[object Object]')"), 'Research inspector names structured tools');
+  ok(await js("document.querySelector('#run-memory').textContent.includes('Fixture context only for the model')"), 'Automatic search keeps the model memory snapshot visible in the inspector');
   ok(await visible('#run-truncation'), 'Research capture omissions are disclosed outside the Model call tab');
   await click('#run-tab-model');
   ok(await js("document.querySelector('#run-request pre').textContent.includes('initial research input') && document.querySelector('#run-request pre').textContent.includes('retrieved fixture evidence') && document.querySelector('#run-response pre').textContent.includes('fixture synthesis') && document.querySelector('#run-request pre').textContent.includes('search_session') && document.querySelector('#run-response pre').textContent.includes('web_search')"), 'Inspector exposes every model call and tool results');
@@ -472,13 +481,41 @@ try {
   assert.equal(await visible('#research-consent'),false,'Completed chat wins over a stale or lost approval reply');
   assert.equal(calls.some(c=>c.path.endsWith('/approve') || c.path.endsWith('/revoke') && c.path.includes('/tasks/')),false);
 
-  await send('Model answers without a no tool call'); await done();
-  assert.equal(searchWrites().length,3,'A model answer that needs no search does not prompt');
-  const beforeUnavailable=chatCalls().length;
-  searchAvailable=false;
-  await send('Keep this draft when web search is unconfigured'); await done();
-  assert.equal(chatCalls().length,beforeUnavailable,'Unavailable research must not silently fall back to another mode');
-  assert.equal(await js("document.querySelector('#message-input').value"),'Keep this draft when web search is unconfigured');
+  let responseCount = await js("document.querySelectorAll('#messages .message.assistant').length");
+  await js("window.sawConsent=false;window.turnObserver=new MutationObserver(()=>{if (!document.querySelector('#research-consent').hidden) window.sawConsent=true});window.turnObserver.observe(document.querySelector('#research-consent'),{attributes:true,attributeFilter:['hidden']})");
+  holdChat={};
+  await send('Tell me a joke');
+  await until(()=>holdChat.release,'The configured, no-tool turn did not start');
+  assert.equal(await js("document.querySelector('#research-consent').hidden && !/search|research/i.test(document.querySelector('#research-scope').textContent + document.querySelector('#research-scope').getAttribute('aria-label'))"),true,'Before a proposal the composer does not present search as active');
+  holdChat.release(); holdChat=null;
+  await done();
+  assert.equal(chatCalls().at(-1).payload.research_task_id,'task-5','Automatic preparation offers search to the model even for an ordinary prompt');
+  assert.equal(searchWrites().length,3,'A model answer that needs no search does not request approval');
+  assert.equal(await js('window.sawConsent'),false);
+  assert.equal(await js("document.querySelectorAll('#messages .message.assistant').length"),++responseCount);
+  await js("Array.from(document.querySelectorAll('.inspect-run')).at(-1).click()");
+  await expectEventually("document.querySelector('#run-events').textContent.includes('Optional search available')", 'Configured no-tool trace distinguishes availability from actual search');
+  assert.equal(await js("/permission approved|Public-web tool call/i.test(document.querySelector('#run-events').textContent)"),false);
+  await click('#run-close');
+
+  for (const [content, available] of [['What is in the news?',false],['/remember The fixture only',true]]) {
+    searchAvailable=available;
+    await send(content); await done();
+    const prepare=calls.findLast(c=>c.path==='/api/research/tasks');
+    assert.equal(prepare.query,'?mode=auto');
+    assert.equal(prepare.payload.messages.at(-1).content,content);
+    assert.deepEqual(chatCalls().at(-1).payload,prepare.payload,'A null task proceeds without a task ID');
+    assert.equal(await js("document.querySelector('#messages .message.assistant:last-child h2')?.textContent"),'A formatted reply');
+    assert.equal(await js("document.querySelectorAll('#messages .message.assistant').length"),++responseCount);
+  }
+  assert.equal(await js('window.sawConsent'),false,'Neither ordinary reply nor null task displays consent');
+  await js('window.turnObserver.disconnect()');
+
+  const beforeFailure=chatCalls().length;
+  await send('Keep this draft after preparation fails'); await done();
+  assert.equal(chatCalls().length,beforeFailure,'Failed preparation must not silently fall back');
+  assert.equal(await js("document.querySelector('#message-input').value"),'Keep this draft after preparation fails');
+  assert.equal(await js("document.querySelector('#notice').textContent"),'Search preparation unavailable.');
 
   searchAvailable=true;
   await send('Ask for account-wide search permission'); await pendingSearch();
@@ -499,6 +536,19 @@ try {
   await expectEventually("document.querySelector('#permissions-status').textContent.includes('No saved')", 'Authoritative empty permissions not rendered');
   assert.deepEqual(calls.filter(c=>c.path==='/api/research/permissions/revoke').map(c=>c.payload),[{id:'all-grant'},{id:'session-grant'}]);
   ok(true,'Settings lists account and named session grants and reconciles failed acknowledgments without replay');
+
+  holdModels={}; holdChat={};
+  await cdp('Page.reload');
+  await until(()=>holdModels.release,'Startup model listing did not reach the fixture');
+  await expectEventually("!document.querySelector('#chat-app').hidden && document.querySelector('#model-select').disabled", 'Workspace did not open with models still loading');
+  await send('Tell me a joke');
+  await until(()=>holdChat.release,'Chat did not start while the model listing was held');
+  holdModels.release(); holdModels=null;
+  await expectEventually("document.querySelector('#model-select').value === 'test-one'", 'Model listing did not settle during chat');
+  assert.equal(await js("document.querySelector('#model-select').disabled"),true,'An arriving model list must not unlock model selection during a turn');
+  holdChat.release(); holdChat=null;
+  await done();
+  assert.equal(await js("document.querySelector('#model-select').disabled"),false,'The turn must not restore the stale startup-disabled state');
   assert.deepEqual(runtimeErrors, []);
   console.log('PASS isolated research consent/control browser regressions (no live provider calls)');
 } finally {

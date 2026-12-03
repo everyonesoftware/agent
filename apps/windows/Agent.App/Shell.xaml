@@ -78,12 +78,10 @@
     <Border x:Name="ComposerCard" CornerRadius="8" Background="#252a27" BorderBrush="#333936" BorderThickness="1" Padding="12">
      <StackPanel Spacing="8">
       <TextBox x:Name="Composer" AutomationProperties.Name="Message Agent" PlaceholderText="Message Agent" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="44" MaxHeight="140" Background="Transparent" BorderBrush="Transparent" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
-      <Grid x:Name="ComposerToolbar" ColumnSpacing="8">
-       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-       <ComboBox x:Name="Models" MinWidth="104" MaxWidth="160" MinHeight="32" FontSize="12" VerticalAlignment="Center" AutomationProperties.Name="Chat model"/>
-       <CheckBox x:Name="ResearchToggle" Grid.Column="1" MinWidth="0" MinHeight="32" FontSize="12" Foreground="#a3aea6" Content="Research public web" ToolTipService.ToolTip="Let Agent propose a public-web search for this message"/>
-       <Button x:Name="Send" Grid.Column="2" Content="Send" MinHeight="36" MinWidth="54" FontSize="12" FontWeight="SemiBold" Background="#b4d6a3" Foreground="#182217"/>
+      <Grid ColumnSpacing="8">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <ComboBox x:Name="Models" MinWidth="104" MaxWidth="160" MinHeight="32" FontSize="12" HorizontalAlignment="Left" VerticalAlignment="Center" AutomationProperties.Name="Chat model"/>
+       <Button x:Name="Send" Grid.Column="1" Content="Send" MinHeight="36" MinWidth="54" FontSize="12" FontWeight="SemiBold" Background="#b4d6a3" Foreground="#182217"/>
       </Grid>
      </StackPanel>
     </Border>

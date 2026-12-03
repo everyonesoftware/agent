@@ -18,7 +18,7 @@ Native apps are not WebViews. Preserve the approved charcoal/sage conversation w
 
 Read actual Go handlers and web callers before implementing API consumers; never guess JSON names. Sessions use server-issued cookies, persisted only in OS-protected client storage. Passwords are transient; ChatGPT/Brave credentials stay on the Agent server. Require HTTPS outside explicit loopback development. Never forward cookies through redirects or to update/GitHub endpoints. Never automatically replay mutations or infer successful writes from an ambiguous response. Account/endpoint/navigation transitions invalidate stale async results.
 
-Ordinary chat is tool-free. Public-web searches are off by default. Users can allow one search, searches in the current conversation, or searches across all conversations for their account. Settings → Permissions manages and revokes grants. Saving a Brave key is not consent. Search grants do not authorize page retrieval or other tools. Memory saves are explicit and account-scoped. Distinguish unknown/stale allowance from zero or current values. Preserve history evidence across account connection changes.
+Chat has no composer toggle for search. When Brave Search is configured, the model can request a public query; no search runs without matching consent. Users can allow one search, searches in the current conversation, or searches across all conversations for their account. Settings → Permissions manages and revokes grants. Saving a Brave key is not consent. Search grants do not authorize page retrieval or other tools. Memory saves are explicit and account-scoped. Distinguish unknown/stale allowance from zero or current values. Preserve history evidence across account connection changes.
 
 ## Verification
 

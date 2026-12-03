@@ -173,7 +173,9 @@ try {
   }
   await click('#back-to-chat');
   const beforeSearch=(await api('/__fixture/state')).body;
-  await js("(() => {document.getElementById('research-toggle').checked=true;document.getElementById('message-input').value='Research a public topic with the configured search key.';document.getElementById('chat-form').requestSubmit();})()");
+  assert.equal(await js("document.querySelector('#chat-form input[type=checkbox], #research-toggle')===null"),true);
+  await js("document.getElementById('message-input').value='Tell me about a public topic'");
+  await click('#send-button');
   await eventual("!document.getElementById('research-consent').hidden && !document.getElementById('research-approve').disabled", 'Configured research still needs query consent');
   assert.equal(await js("document.getElementById('research-query').textContent"),'public research fixture');
   let activity=(await api('/__fixture/state')).body;
@@ -188,7 +190,7 @@ try {
   const runID=await js("Array.from(document.querySelectorAll('.inspect-run')).at(-1).dataset.runId");
   const run=await api('/api/runs/'+runID);assert.equal(run.body.run.state,'completed');
   assert.equal(run.body.run.research.scope,'public_web_search');
-  assert.equal(run.body.run.research.history_policy,'final_user_message_only');
+  assert.equal(run.body.run.research.history_policy,'chat_context_for_model_query_only_for_search');
   assert.ok(JSON.stringify(run.body.run.context.tools).includes('web_search'));
   assert.ok(!JSON.stringify(run.body.run.context.tools).includes('web_fetch'),'Search consent does not enable page retrieval');
   assert.equal(run.body.run.tool_calls[0].name,'web_search');assert.equal(run.body.run.tool_calls[0].state,'completed');noKeys(run);
@@ -203,14 +205,23 @@ try {
   assert.equal(granted.length,1);assert.equal(granted[0].scope,'session');assert.ok(granted[0].conversation_id);assert.ok(granted[0].title);
   assert.deepEqual((await otherAPI('/api/research/permissions')).body.grants,[],'Another account cannot read the grant');
   await eventual("document.querySelector('#permissions-list button')",'Session grant missing from Settings');
-  assert.match(await js("document.querySelector('#permissions-list').textContent"),/Research a public topic/);
+  assert.match(await js("document.querySelector('#permissions-list').textContent"),/Tell me about a public topic/);
   await click('#permissions-list button');
   await eventual("document.querySelector('#permissions-status').textContent.includes('No saved')",'Revoke did not update Settings');
   assert.deepEqual((await api('/api/research/permissions')).body.grants,[],'Revocation is verified through the real router');
   await click('#back-to-chat');
-  await js("(() => {document.getElementById('research-toggle').checked=true;document.getElementById('message-input').value='Search again after revocation.';document.getElementById('chat-form').requestSubmit();})()");
+  await js("document.getElementById('message-input').value='What else should I know?'");
+  await click('#send-button');
   await eventual("!document.getElementById('research-consent').hidden && !document.getElementById('research-approve').disabled", 'Revocation must return the next query to explicit approval');
   const cancelledTask = await js("document.getElementById('research-scope').dataset.taskId");
+  const followUpRunID=await js("Array.from(document.querySelectorAll('.inspect-run')).at(-1).dataset.runId");
+  const followUpRun=await api('/api/runs/'+followUpRunID);
+  assert.equal(followUpRun.body.run.research.history_policy,'chat_context_for_model_query_only_for_search');
+  assert.deepEqual(followUpRun.body.run.context.messages.filter(message=>message.role!=='system'),[
+    {role:'user',content:'Tell me about a public topic'},
+    {role:'assistant',content:'A response from the isolated model fixture, not live inference.'},
+    {role:'user',content:'What else should I know?'},
+  ],'The model keeps normal conversation context while Brave still awaits consent for the exact query');
   await click('#research-cancel');
   await eventual("!document.getElementById('send-button').disabled && document.getElementById('research-consent').hidden",'Cancel did not return the composer');
   const cancelled = await api('/api/research/tasks/'+cancelledTask);

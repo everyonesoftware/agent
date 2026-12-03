@@ -154,19 +154,20 @@ AGENT_HISTORY_BROWSER=1 go test -run '^TestUsageHistoryProductionBrowser$' -coun
 
 ## Public-web search permissions
 
-Ordinary chat has no tools. To search, enable the composer's web option and
-send your message. If the model asks to search and no grant applies, Agent pauses
+Send your message normally. When Brave Search is configured, the model may ask
+Agent to search if the question needs current public information or you ask it to
+search. If no grant applies, Agent pauses
 the response and shows the exact query before sending it to Brave Search. The
 split button defaults to **Allow once** for just that query. The arrow lets you
 select **Allow session** for this conversation or **Allow always** for all of
 your conversations; then activate the primary button to confirm. **Cancel**
 stops the response. Manage or revoke remembered grants in **Settings → Permissions**.
 
-Research sends only the final user prompt, trusted runtime instructions, and
-research tool exchanges to the model; it does not include earlier conversation
-messages. Search queries may include information from that prompt, and search
-results go to the selected model provider. Do not put private information in a
-search prompt unless you intend to permit that disclosure. Search grants never
+The model receives the normal chat context, including enabled memory. Brave
+receives only the permitted search query, not the chat transcript or memory
+snapshot. Search results go to the selected model provider. Review the exact
+query before approving it, and only choose a standing grant if you want Agent
+to send future model-generated queries without asking every time. Search grants never
 authorize page retrieval, local files, signed-in browser access, memory writes,
 terminal execution, messaging, publishing, or any other tool.
 
@@ -263,9 +264,11 @@ and are removed when it is deleted. Conversation and account grants are stored
 server-side and survive a restart; pending requests do not.
 
 The authenticated protocol creates search-only tasks with
-`POST /api/research/tasks?mode=search`. Creation takes the normal chat payload
-and performs no model or web I/O. `POST /api/chat` with `research_task_id` starts
-the bound model response. Poll `GET /api/research/tasks/{id}` for `pending_search`
+`POST /api/research/tasks?mode=auto`. Preparation takes the normal chat payload
+and performs no model or web I/O. A null task means the client sends normal
+chat without search. Otherwise `POST /api/chat` with `research_task_id` starts
+the bound model response, which may answer without requesting search. Poll
+`GET /api/research/tasks/{id}` for `pending_search`
 and POST `{id,scope}` to `/api/research/tasks/{id}/search` to allow that query.
 `POST /api/research/tasks/{id}/stop` accepts `{}`. The durable grant list and
 revocation use `GET /api/research/permissions` and
@@ -360,8 +363,8 @@ timezone and UTC offset, in both the OpenAI-compatible and ChatGPT Codex paths.
 The clock is read on every turn; the server timezone (`TZ`/Go `time.Local`) is not
 assumed to be the browser's timezone. Timezone data is embedded for minimal container
 images. The baseline explicitly distinguishes missing model knowledge from future
-events and states that ordinary chat has no live-verification tools. Approved
-research runs instead describe their actual public-web tools and permission scope.
+events. When search is available, Agent describes the search-only tool and its
+permission scope. Otherwise it instructs the model not to claim live verification.
 It is context,
 not a guarantee that the model will follow every instruction.
 

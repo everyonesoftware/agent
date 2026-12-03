@@ -18,7 +18,7 @@ test('all account transitions use the sensitive view reset boundary',()=>{
  assert.ok(body(main,'ResetAccountView').includes('"DeviceLogin"'));
  for(const clear of ['ClearSearchConsent','ClearSearchPermissions'])assert.ok(body(main,'ResetAccountView').includes(`${clear}()`),clear);
  assert.match(body(main,'ResetAccountView'),/rendering=true/);
- assert.match(body(main,'ResetAccountView'),/C<CheckBox>\("ResearchToggle"\)\.IsChecked=false/);
+ assert.match(body(main,'ResetAccountView'),/new\[\]\{"Composer",[^}]+\}\)C<TextBox>\(name\)\.Text=""/);
  assert.match(body(main,'ResetAccountView'),/"BudgetEnabled","MemoryEnabled".*IsOn=false/);
  assert.match(body(main,'ResetAccountView'),/savedConversations=\[\];historyLoaded=false;RenderConversationHistory\(\)/);
  assert.match(body(main,'ResetAccountView'),/Notice.*IsOpen=false/);

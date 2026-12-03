@@ -54,6 +54,8 @@ public sealed class AgentClient : IDisposable
     }
     public Task<JsonNode> GetAsync(string path, CancellationToken cancellation = default) => SendAsync(HttpMethod.Get, path, null, cancellation);
     public Task<JsonNode> PostAsync(string path, object? body = null, CancellationToken cancellation = default) => SendAsync(HttpMethod.Post, path, body ?? new { }, cancellation);
+    internal Task<(HttpStatusCode Status, JsonNode Body)> PostWithStatusAsync(string path, object body, CancellationToken cancellation, string acceptedBadRequest)
+        => SendWithStatusAsync(HttpMethod.Post, path, body, cancellation, acceptedBadRequest: acceptedBadRequest);
     public Task<JsonNode> PutAsync(string path, object body, CancellationToken cancellation = default) => SendAsync(HttpMethod.Put, path, body, cancellation);
     public Task<JsonNode> DeleteAsync(string path, string revision, CancellationToken cancellation = default) => SendAsync(HttpMethod.Delete, path, null, cancellation, revision: revision);
     public async Task SignOutAsync(CancellationToken cancellation = default)
@@ -63,6 +65,9 @@ public sealed class AgentClient : IDisposable
     }
     public async Task ForgetAsync() { token = null; await vault.RemoveAsync(Endpoint.AbsoluteUri); }
     private async Task<JsonNode> SendAsync(HttpMethod method, string path, object? body, CancellationToken cancellation, bool captureSession = false, string? revision = null)
+        => (await SendWithStatusAsync(method, path, body, cancellation, captureSession, revision)).Body;
+
+    private async Task<(HttpStatusCode Status, JsonNode Body)> SendWithStatusAsync(HttpMethod method, string path, object? body, CancellationToken cancellation, bool captureSession = false, string? revision = null, string? acceptedBadRequest = null)
     {
         if (!(path.StartsWith("/api/", StringComparison.Ordinal) || path.StartsWith("/auth/start", StringComparison.Ordinal)) || path.Contains('\\') || path.Contains('#') || !Uri.TryCreate(Endpoint, path, out var target) || target.GetLeftPart(UriPartial.Authority) != Endpoint.GetLeftPart(UriPartial.Authority))
             throw new ArgumentException("Only Agent API paths on the selected server are allowed.");
@@ -85,6 +90,9 @@ public sealed class AgentClient : IDisposable
                 await ForgetAsync(); SessionExpired?.Invoke(); throw new SessionExpiredException();
             }
         }
+        if (response.StatusCode == HttpStatusCode.BadRequest && acceptedBadRequest is not null
+            && (await ReadErrorAsync(response, linked.Token)).Error == acceptedBadRequest)
+            return (response.StatusCode, new JsonObject());
         if (!response.IsSuccessStatusCode) throw new AgentException(response.StatusCode switch
         {
             HttpStatusCode.Unauthorized => "The password was not accepted.",
@@ -122,7 +130,7 @@ public sealed class AgentClient : IDisposable
         var buffer = new byte[8192]; int read;
         while ((read = await stream.ReadAsync(buffer, linked.Token)) != 0) { if (bounded.Length + read > 8 * 1024 * 1024) throw new AgentException("The server response exceeded the client safety limit."); await bounded.WriteAsync(buffer.AsMemory(0, read), linked.Token); }
         linked.Token.ThrowIfCancellationRequested();
-        return bounded.Length == 0 ? new JsonObject() : JsonNode.Parse(bounded.ToArray()) ?? new JsonObject();
+        return (response.StatusCode, bounded.Length == 0 ? new JsonObject() : JsonNode.Parse(bounded.ToArray()) ?? new JsonObject());
     }
     private static async Task<(string? Action, string? Error)> ReadErrorAsync(HttpResponseMessage response, CancellationToken token)
     {
@@ -131,7 +139,7 @@ public sealed class AgentClient : IDisposable
         byte[] buffer = new byte[4096]; int read;
         while ((read = await stream.ReadAsync(buffer, token)) != 0)
         {
-            if (bytes.Length + read > 65536) throw new AgentException("The server error response exceeded the client safety limit.", 401);
+            if (bytes.Length + read > 65536) throw new AgentException("The server error response exceeded the client safety limit.", (int)response.StatusCode);
             await bytes.WriteAsync(buffer.AsMemory(0, read), token);
         }
         try

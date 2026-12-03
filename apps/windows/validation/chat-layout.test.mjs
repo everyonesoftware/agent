@@ -10,8 +10,9 @@ test('the chat toolbar is part of the rounded composer, not the conversation hea
   const card = composer();
   assert.ok(card, 'missing composer card');
   assert.match(card, /CornerRadius="8"/);
-  for (const name of ['Composer', 'Models', 'ResearchToggle', 'Send']) assert.ok(card.includes(`x:Name="${name}"`), name);
-  assert.match(card, /<CheckBox x:Name="ResearchToggle"[^>]*Content="Research public web"/);
+  for (const name of ['Composer', 'Models', 'Send']) assert.ok(card.includes(`x:Name="${name}"`), name);
+  assert.doesNotMatch(card, /<CheckBox\b|ResearchToggle|Research public web/);
+  assert.match(card, /<Button x:Name="Send"[^>]*Content="Send"/);
 });
 
 test('the signed-in shell has the web welcome, searchable history and compact account footer', () => {

@@ -33,13 +33,19 @@ fun JsonObject.searchGrants(): List<SearchGrant> {
 class ResearchFlow(private val api: AgentApi, val request: JsonObject) {
  var id: String = ""; private set
  private val path get() = "/api/research/tasks/${enc(id)}"
- suspend fun prepare(): JsonObject {
+ suspend fun prepare(): Boolean {
   check(id.isEmpty()) { "Research is already prepared" }
-  return api.request("POST", "/api/research/tasks?mode=search", request).obj("task").also { result ->
-   require(result.text("id").isNotBlank() && result.text("scope") == "public_web_search" && result.text("status") == "approved") { "Server did not authorize search-only research" }
-   check(result.flag("search_available")) { "Public-web search is unavailable. Check Web Research in Settings." }
-   id = result.text("id")
+  val task = try { api.request("POST", "/api/research/tasks?mode=auto", request)["task"] }
+  catch(e: ApiFailure) {
+   // An older server explicitly declined this mode; ambiguous writes must not fall back.
+   if(e.status==400 && e.data["error"]==JsonPrimitive("Invalid research mode.")) return false
+   throw e
   }
+  if(task === JsonNull) return false
+  require(task is JsonObject && task.text("id").isNotBlank() && task.text("scope") == "public_web_search" && task.text("status") == "approved") { "Server did not authorize search-only research" }
+  check(task.flag("search_available")) { "Public-web search is unavailable. Check Web Research in Settings." }
+  id = task.text("id")
+  return true
  }
  suspend fun send(): JsonObject = api.researchChat(JsonObject(request + ("research_task_id" to JsonPrimitive(id))))
  suspend fun pendingSearch(): PendingSearch? {

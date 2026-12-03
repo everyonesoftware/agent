@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json.Nodes;
 
 namespace Agent.Core;
@@ -5,38 +6,52 @@ namespace Agent.Core;
 public enum SearchDuration { Once, Session, Always }
 public sealed record PendingSearch(string Id, string Query);
 
-/// <summary>The query-specific protocol for a single opted-in chat turn.</summary>
+/// <summary>Prepares an ordinary send for model-initiated, query-specific search.</summary>
 public sealed class ResearchSearch(AgentClient client, ChatRequest request)
 {
-    private string taskId = "";
+    private string? taskId;
+    private bool prepared;
     private PendingSearch? pending;
     private bool stopped;
     private readonly object decisions = new();
     private readonly HashSet<string> attempted = new(StringComparer.Ordinal);
     private readonly HashSet<string> acknowledged = new(StringComparer.Ordinal);
-    private string TaskPath => taskId.Length > 0
+    public bool HasTask => taskId is not null;
+    private string TaskPath => taskId is not null
         ? "/api/research/tasks/" + Wire.Segment(taskId)
         : throw new AgentException("Search could not be prepared.");
 
     public async Task PrepareAsync(CancellationToken token)
     {
-        JsonNode result;
-        try { result = await client.PostAsync("/api/research/tasks?mode=search", request, token); }
-        catch (AgentException error) when (error.Status == 409)
+        var (status, body) = await client.PostWithStatusAsync("/api/research/tasks?mode=auto", request, token,
+            acceptedBadRequest: "Invalid research mode.");
+        // Only the old server's explicit mode rejection is safe to treat as ordinary chat.
+        if (status == HttpStatusCode.BadRequest)
         {
-            throw new AgentException("Connect Brave Search in Settings → Web Research before searching.", error.Status);
+            prepared = true;
+            return;
         }
-        var task = result["task"];
-        string id = task.Text("id");
-        if (string.IsNullOrWhiteSpace(id) || task.Text("scope") != "public_web_search" || task.Text("status") != "approved" || !task.Flag("search_available"))
+        if (body is not JsonObject result || !result.TryGetPropertyValue("task", out var task))
+            throw new AgentException("This server did not offer query-specific search permission.");
+        if (status == HttpStatusCode.OK && task is null)
+        {
+            prepared = true;
+            return;
+        }
+        if (status != HttpStatusCode.Created || task is not JsonObject || task["id"] is not JsonValue idValue
+            || !idValue.TryGetValue<string>(out var id) || string.IsNullOrWhiteSpace(id)
+            || task["scope"] is not JsonValue scopeValue || !scopeValue.TryGetValue<string>(out var scope) || scope != "public_web_search"
+            || task["status"] is not JsonValue stateValue || !stateValue.TryGetValue<string>(out var state) || state != "approved"
+            || task["search_available"] is not JsonValue availableValue || !availableValue.TryGetValue<bool>(out bool available) || !available)
             throw new AgentException("This server did not offer query-specific search permission.");
         taskId = id;
+        prepared = true;
     }
 
     public async Task<JsonNode> ChatAsync(CancellationToken token)
     {
-        _ = TaskPath;
-        return await client.PostAsync("/api/chat", request.WithResearch(taskId), token);
+        if (!prepared) throw new AgentException("Chat could not be prepared.");
+        return await client.PostAsync("/api/chat", taskId is null ? request : request.WithResearch(taskId), token);
     }
 
     public async Task<PendingSearch?> ReadPendingAsync(CancellationToken token)

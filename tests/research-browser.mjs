@@ -75,9 +75,9 @@ async function js(expression) {
 const eventual = (expression, message) => until(() => js(`(() => { try { return (${expression}); } catch { return false; } })()`), message);
 const click = selector => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
 const api = (path, body, method = 'POST') => js(`fetch(${JSON.stringify(path)}, {method:${JSON.stringify(method)},headers:{'Content-Type':'application/json'},${method === 'GET' ? '' : 'body:JSON.stringify(' + JSON.stringify(body) + '),'}cache:'no-store'}).then(async r=>({status:r.status,cache:r.headers.get('Cache-Control'),body:await r.json()}))`);
-async function compose(content, research = true) {
+async function compose(content) {
   await eventual("!document.querySelector('#send-button').disabled", 'Composer did not become ready');
-  await js(`(() => { document.querySelector('#message-input').value=${JSON.stringify(content)}; const toggle=document.querySelector('#research-toggle'); toggle.checked=${research}; toggle.dispatchEvent(new Event('change',{bubbles:true})); document.querySelector('#chat-form').requestSubmit(); })()`);
+  await js(`(() => { document.querySelector('#message-input').value=${JSON.stringify(content)}; document.querySelector('#send-button').click(); })()`);
 }
 const pass = message => console.log('PASS ' + message);
 try {
@@ -106,33 +106,30 @@ try {
   assert.equal((await api('/api/auth/register', { username: 'research-browser', password: 'synthetic-research-only' })).status, 201);
   await cdp('Page.reload');
   await eventual("document.querySelector('#model-select')?.value==='fixture-model' && !document.querySelector('#chat-app').hidden", 'Authenticated model selection missing');
-  assert.ok(await js("!!document.querySelector('#research-toggle')"), 'Research requires an explicit opt-in control');
-  assert.equal(await js("document.querySelector('#research-toggle').checked"), false);
+  assert.equal(await js("document.querySelector('#chat-form input[type=checkbox], #research-toggle')===null"),true);
   const config = await api('/api/research', null, 'GET');
   assert.equal(config.status, 200); assert.equal(config.cache, 'no-store');
   assert.equal(config.body.search_available, false, 'Fixture does not configure a search key');
-  pass('Explicit research opt-in defaults off; unconfigured search is reported honestly');
+  pass('The composer has one ordinary Send path; unconfigured search is reported honestly');
 
   await js(`(() => {
     const original = window.fetch;
     window.researchRequests = [];
     window.fetch = function(path, init) {
-      window.researchRequests.push({path,method:init?.method || 'GET'});
+      window.researchRequests.push({path,method:init?.method || 'GET',body:init?.body ? JSON.parse(init.body) : undefined});
       return original.call(this,path,init);
     };
   })()`);
   await compose('Search for a public fixture topic.');
-  await eventual("!document.querySelector('#send-button').disabled && document.querySelector('#notice').textContent.includes('Brave Search')", 'Unconfigured web search did not explain the missing key');
-  assert.equal(providerRequests.length, 0, 'An unconfigured opt-in must not fall back to ordinary chat or legacy research');
-  assert.equal(await js("document.querySelector('#message-input').value"), 'Search for a public fixture topic.');
-  const network = await js("window.researchRequests.filter(r=>r.method==='POST')");
-  assert.deepEqual(network,[{path:'/api/research/tasks?mode=search',method:'POST'}]);
-  assert.equal(await js("document.querySelector('#research-consent').hidden"),true);
-  pass('Unconfigured opt-in uses only the search route and preserves the draft without sending a model or Brave request');
-
-  await compose('Answer this without external research.', false);
   await eventual("!document.querySelector('#send-button').disabled && document.querySelector('#messages').textContent.includes('Isolated research fixture response')", 'Ordinary chat did not answer');
-  assert.equal(providerRequests.length, 1); assert.ok(!providerRequests[0].tools?.length, 'Ordinary chat does not provide model tools');
+  const network = await js("window.researchRequests.filter(r=>r.method==='POST')");
+  assert.deepEqual(network.map(r=>r.path),['/api/research/tasks?mode=auto','/api/chat']);
+  assert.deepEqual(network[0].body,network[1].body);
+  assert.equal(network[1].body.research_task_id,undefined);
+  assert.equal(network[1].body.messages.at(-1).content,'Search for a public fixture topic.');
+  assert.equal(await js("document.querySelector('#research-consent').hidden"),true);
+  assert.equal(providerRequests.length,1); assert.ok(!providerRequests[0].tools?.length, 'Unconfigured search must not offer the model tools even on a search-shaped prompt');
+  pass('Without a search key, ordinary Send still answers with no search tools or consent');
   await click('#settings-button');
   await eventual("document.querySelector('#permissions-status').textContent.includes('No saved')",'A new account should have no saved search permissions');
   await click('#back-to-chat');
