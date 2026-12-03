@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+const codexAgentToolNamespace = "agent_tools"
+
 // The inference process shares only this owner's registered Codex credential home.
 // It has no execution environments, shell, plugins, MCP servers, or hosted web tools.
 type codexEvent struct {
@@ -22,13 +24,15 @@ func startCodexInferenceRPC(ctx context.Context, executable, home string) (*code
 	if err != nil {
 		return nil, err
 	}
-	for _, v := range []string{`features.shell_tool=false`, `features.unified_exec=false`, `features.apply_patch_freeform=false`, `features.view_image=false`, `features.js_repl=false`, `features.code_mode=false`, `features.code_mode_host=false`, `features.multi_agent=false`, `features.multi_agent_v2=false`, `features.apps=false`, `features.plugins=false`, `features.connectors=false`, `features.memories=false`, `features.memory_tool=false`, `features.hooks=false`, `features.codex_hooks=false`, `features.browser_use=false`, `features.computer_use=false`, `features.image_generation=false`, `features.search_tool=false`, `features.tool_search=false`, `features.skill_search=false`, `features.skip_host_skill_discovery=true`, `features.shell_snapshot=false`, `web_search="disabled"`, `tools.update_plan.enabled=false`, `tools.experimental_request_user_input.enabled=false`, `mcp_servers={}`} {
+	for _, v := range []string{`features.shell_tool=false`, `features.unified_exec=false`, `features.apply_patch_freeform=false`, `features.view_image=false`, `features.js_repl=false`, `features.code_mode.enabled=false`, `features.code_mode_host=false`, `features.multi_agent=false`, `features.multi_agent_v2=false`, `features.apps=false`, `features.plugins=false`, `features.connectors=false`, `features.memories=false`, `features.memory_tool=false`, `features.hooks=false`, `features.codex_hooks=false`, `features.browser_use=false`, `features.computer_use=false`, `features.image_generation=false`, `features.search_tool=false`, `features.tool_search=false`, `features.skill_search=false`, `features.skip_host_skill_discovery=true`, `features.shell_snapshot=false`, `web_search="disabled"`, `tools.update_plan.enabled=false`, `tools.experimental_request_user_input.enabled=false`, `mcp_servers={}`, `agents.enabled=false`, `features.goals=false`} {
 		cmd.Args = append(cmd.Args, "-c", v)
 	}
 	for _, v := range []string{`features.request_permissions_tool=false`, `features.deferred_executor=false`, `features.token_budget=false`, `features.current_time_reminder=false`, `features.sleep_tool=false`, `features.send_message_to_user_async=false`, `features.tool_suggest=false`, `features.standalone_web_search=false`, `features.web_search_request=false`, `features.collab=false`, `features.multi_agent_v2_dynamic_tools=false`, `features.realtime_conversation=false`, `features.exec_permission_approvals=false`, `features.unavailable_dummy_tools=false`, `features.code_mode_only=false`, `features.incremental_tools=false`, `features.incremental_tools_legacy=false`, `features.stable_environment_tools=false`} {
 		cmd.Args = append(cmd.Args, "-c", v)
 	}
-	cmd.Args = append(cmd.Args, "--strict-config")
+	// A model can select Code Mode Only even when local Code Mode and its host
+	// are disabled. Keep only Agent's namespace callable directly in that mode.
+	cmd.Args = append(cmd.Args, "-c", `features.code_mode.direct_only_tool_namespaces=["`+codexAgentToolNamespace+`"]`, "--strict-config")
 	rpc, err := startCodexProtocolCommand(ctx, cmd, true)
 	if err != nil {
 		return nil, err
@@ -253,7 +257,7 @@ func (s *codexModelSession) step(ctx context.Context, tools []any) (researchTurn
 		traceResearchModelStart(ctx, "chatgpt", s.model, s.nextTrace)
 	}
 	if !s.started {
-		dynamic := []any{}
+		dynamic, functions := []any{}, []any{}
 		for _, tool := range tools {
 			wrapped, ok := tool.(map[string]any)
 			if !ok {
@@ -268,7 +272,10 @@ func (s *codexModelSession) step(ctx context.Context, tools []any) (researchTurn
 				return out, errResearchDenied
 			}
 			s.tools[name] = true
-			dynamic = append(dynamic, map[string]any{"type": "function", "name": name, "description": fn["description"], "inputSchema": fn["parameters"], "deferLoading": false})
+			functions = append(functions, map[string]any{"type": "function", "name": name, "description": fn["description"], "inputSchema": fn["parameters"], "deferLoading": false})
+		}
+		if len(functions) > 0 {
+			dynamic = append(dynamic, map[string]any{"type": "namespace", "name": codexAgentToolNamespace, "description": "Permission-checked tools provided by Agent.", "tools": functions})
 		}
 		var instructions strings.Builder
 		history := []chatMessage{}
@@ -383,7 +390,7 @@ func (s *codexModelSession) step(ctx context.Context, tools []any) (researchTurn
 				}
 			}
 			if len(e.ID) > 0 && string(e.ID) != "null" {
-				if e.Method != "item/tool/call" || !s.tools[p.Tool] || p.Namespace != nil || p.CallID == "" || p.ThreadID != s.thread || p.TurnID != s.turn || len(p.Arguments) > 4096 {
+				if e.Method != "item/tool/call" || !s.tools[p.Tool] || p.Namespace == nil || *p.Namespace != codexAgentToolNamespace || p.CallID == "" || p.ThreadID != s.thread || p.TurnID != s.turn || len(p.Arguments) > 4096 {
 					s.reject(e.ID)
 					return out, errResearchDenied
 				}

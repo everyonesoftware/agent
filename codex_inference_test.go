@@ -86,8 +86,14 @@ func TestCodexInferenceHelper(t *testing.T) {
 				event("error", map[string]any{"threadId": "thread-fixture", "turnId": "turn-fixture", "willRetry": false, "error": map[string]any{"message": "provider-secret", "codexErrorInfo": "unauthorized"}})
 			case "failure":
 				event("turn/completed", map[string]any{"threadId": "thread-fixture", "turn": map[string]any{"id": "turn-fixture", "status": "failed", "error": map[string]any{"message": "provider-secret"}}})
-			case "research":
-				send(map[string]any{"id": "dynamic-request", "method": "item/tool/call", "params": map[string]any{"threadId": "thread-fixture", "turnId": "turn-fixture", "callId": "fetch-call", "tool": "web_fetch", "arguments": map[string]string{"url": "https://example.com/evidence"}}})
+			case "research", "wrong-tool-namespace", "missing-tool-namespace":
+				params := map[string]any{"threadId": "thread-fixture", "turnId": "turn-fixture", "callId": "fetch-call", "tool": "web_fetch", "arguments": map[string]string{"url": "https://example.com/evidence"}}
+				if mode == "research" {
+					params["namespace"] = "agent_tools"
+				} else if mode == "wrong-tool-namespace" {
+					params["namespace"] = "functions"
+				}
+				send(map[string]any{"id": "dynamic-request", "method": "item/tool/call", "params": params})
 			case "malicious":
 				send(map[string]any{"id": "dynamic-request", "method": "item/commandExecution/requestApproval", "params": map[string]any{"threadId": "thread-fixture", "turnId": "turn-fixture"}})
 			case "builtin":
@@ -233,6 +239,33 @@ func TestCodexResearchStructuredToolRoundtrip(t *testing.T) {
 	b, _ := os.ReadFile(audit)
 	if !strings.Contains(string(b), "inputText") || !strings.Contains(string(b), "public evidence") {
 		t.Fatalf("tool reply absent %s", b)
+	}
+	if !strings.Contains(string(b), `"type":"namespace"`) || !strings.Contains(string(b), `"name":"agent_tools"`) {
+		t.Fatal("Agent tool namespace not registered")
+	}
+}
+
+func TestCodexRejectsUnregisteredToolIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		mode       string
+		searchOnly bool
+	}{
+		{"wrong-tool-namespace", false},
+		{"missing-tool-namespace", false},
+		{"research", true},
+	} {
+		t.Run(fmt.Sprintf("%s/search-only=%t", tc.mode, tc.searchOnly), func(t *testing.T) {
+			_, p, _, _ := codexInferenceFixture(t, tc.mode)
+			session, err := newCodexModelSession(context.Background(), p, []chatMessage{{Role: "user", Content: "Search for evidence"}}, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer session.close()
+			turn, err := session.step(context.Background(), researchToolSet(tc.searchOnly, !tc.searchOnly, false))
+			if err != errResearchDenied || len(turn.Calls) != 0 {
+				t.Fatalf("unregistered tool dispatched: %+v, %v", turn, err)
+			}
+		})
 	}
 }
 func TestCodexNormalChatNotSubjectToResearchOutputCap(t *testing.T) {
