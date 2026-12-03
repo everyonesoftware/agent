@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,7 +27,8 @@ func TestNativeClientAcceptanceFixture(t *testing.T) {
 			return
 		}
 		var request struct {
-			Messages []chatMessage `json:"messages"`
+			Messages []chatMessage     `json:"messages"`
+			Tools    []json.RawMessage `json:"tools"`
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&request) != nil {
 			http.Error(w, "invalid fixture request", 400)
@@ -34,6 +36,10 @@ func TestNativeClientAcceptanceFixture(t *testing.T) {
 		}
 		completions.Add(1)
 		w.Header().Set("Content-Type", "application/json")
+		if len(request.Tools) != 0 && len(request.Messages) != 0 && request.Messages[len(request.Messages)-1].Role == "user" {
+			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"native-search","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"native fixture public search\"}"}}]}}]}`)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": "Native acceptance fixture reply. This response traversed the real Agent server and local test provider."}}}, "usage": map[string]int{"prompt_tokens": 24, "completion_tokens": 20, "total_tokens": 44}})
 	}))
 	defer upstream.Close()
@@ -41,7 +47,20 @@ func TestNativeClientAcceptanceFixture(t *testing.T) {
 	t.Setenv("LLM_BASE_URL", upstream.URL)
 	t.Setenv("LLM_MODEL", "native-fixture-model")
 	t.Setenv("LLM_API_KEY", "")
-	router := newServer()
+	router := newServerWithResearchWebFactory(func(key string) *researchWeb {
+		web := newResearchWeb()
+		web.apiKey = key
+		web.searchTransport = researchRoundTrip(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Scheme != "https" || r.URL.Host != "api.search.brave.com" || !strings.HasPrefix(key, "synthetic-native-") {
+				return nil, fmt.Errorf("unexpected fixture search target or credential")
+			}
+			w := httptest.NewRecorder()
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"web":{"results":[]}}`)
+			return w.Result(), nil
+		})
+		return web
+	})
 	if app, ok := router.(*applicationServer); ok {
 		t.Cleanup(app.close)
 	}

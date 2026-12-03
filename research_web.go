@@ -255,6 +255,10 @@ func (w *researchWeb) searchProvider() string {
 	return "Unavailable (page retrieval only)"
 }
 
+func validResearchSearchQuery(query string) bool {
+	return query != "" && len(query) <= 1600 && len([]rune(query)) <= 400
+}
+
 // Official contract: api-dashboard.search.brave.com/documentation/services/web-search
 // The subscription token is sent only to the fixed API host; redirects are refused.
 func (w *researchWeb) search(ctx context.Context, query string) (string, error) {
@@ -262,7 +266,7 @@ func (w *researchWeb) search(ctx context.Context, query string) (string, error) 
 		return "", errors.New("web search unavailable: save a verified key in Research settings")
 	}
 	query = strings.TrimSpace(query)
-	if query == "" || len(query) > 1600 || len([]rune(query)) > 400 {
+	if !validResearchSearchQuery(query) {
 		return "", errors.New("search query must be 1–400 characters")
 	}
 	ctx, cancel := context.WithTimeout(ctx, researchTimeout)

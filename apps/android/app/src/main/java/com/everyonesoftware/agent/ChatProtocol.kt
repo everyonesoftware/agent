@@ -1,6 +1,5 @@
 package com.everyonesoftware.agent
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.*
 import java.util.UUID
 
@@ -12,27 +11,52 @@ fun chatRequest(history: List<JsonObject>, content: String, model: String, conve
  require(request.toString().toByteArray().size <= 65536) { "Conversation exceeds 64 KiB; start a new chat" }
  return request
 }
+enum class SearchScope(val wire: String, val label: String) {
+ ONCE("once","Allow once"), SESSION("session","Allow session"), ALWAYS("always","Allow always")
+}
+
+data class PendingSearch(val id: String, val query: String)
+data class SearchGrant(val id: String, val scope: SearchScope, val conversationId: String, val title: String) {
+ val displayName: String get() = if(scope==SearchScope.ALWAYS) "All conversations" else title.ifBlank { "Untitled conversation" }
+}
+const val searchPermissionsPath = "/api/research/permissions"
+fun JsonObject.searchGrants(): List<SearchGrant> {
+ val rows = get("grants") as? JsonArray ?: error("Server returned an invalid permission list")
+ return rows.map { item ->
+  val row = item as? JsonObject ?: error("Server returned an invalid permission")
+  val scope = SearchScope.entries.firstOrNull { it!=SearchScope.ONCE && it.wire==row.text("scope") }
+  val id = row.text("id")
+  check(scope!=null && id.isNotBlank()) { "Server returned an invalid permission" }
+  SearchGrant(id,scope,row.text("conversation_id"),row.text("title"))
+ }.also { grants -> check(grants.map { it.id }.distinct().size==grants.size) { "Server returned duplicate permissions" } }
+}
 class ResearchFlow(private val api: AgentApi, val request: JsonObject) {
- var task: JsonObject? = null; private set
+ var id: String = ""; private set
+ private val path get() = "/api/research/tasks/${enc(id)}"
  suspend fun prepare(): JsonObject {
-  check(task == null) { "Revoke the previous permission before preparing another task" }
-  return api.request("POST", "/api/research/tasks", request).obj("task").also { result ->
-   require(result.text("id").isNotEmpty() && result.text("scope") == "public_web" && result.text("status") == "pending") { "Invalid research permission" }
-   task = result
+  check(id.isEmpty()) { "Research is already prepared" }
+  return api.request("POST", "/api/research/tasks?mode=search", request).obj("task").also { result ->
+   require(result.text("id").isNotBlank() && result.text("scope") == "public_web_search" && result.text("status") == "approved") { "Server did not authorize search-only research" }
+   check(result.flag("search_available")) { "Public-web search is unavailable. Check Web Research in Settings." }
+   id = result.text("id")
   }
  }
- suspend fun approveAndSend(stillOwned: ()->Boolean = { true }): JsonObject {
-  val id = requireNotNull(task).text("id")
-  val approved = api.request("POST", "/api/research/tasks/$id/approve", json()).obj("task")
-  check(approved.text("status") == "approved") { "Permission was not approved; no model request sent" }
-  if(!stillOwned()) throw CancellationException("Research request is no longer active")
-  return api.request("POST", "/api/chat", JsonObject(request + ("research_task_id" to JsonPrimitive(id))))
+ suspend fun send(): JsonObject = api.researchChat(JsonObject(request + ("research_task_id" to JsonPrimitive(id))))
+ suspend fun pendingSearch(): PendingSearch? {
+  val task = api.get(path).obj("task")
+  check(task.text("id") == id) { "Server returned a different research task" }
+  val pending = task.obj("pending_search")
+  val searchId = (pending["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+  val query = (pending["query"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+  return if(searchId.isNotBlank() && query.isNotBlank()) PendingSearch(searchId,query) else null
  }
- suspend fun end(action: String): JsonObject {
-  require(action in setOf("stop", "revoke"))
-  val id = requireNotNull(task).text("id")
-  val result = api.request("POST", "/api/research/tasks/$id/$action", json()).obj("task")
-  check(result.text("status") in setOf("revoked", "cancelled", "completed", "failed", "expired")) { "Server did not confirm cancellation; research may still be running" }
-  return result
+ suspend fun approve(search: PendingSearch, scope: SearchScope) {
+  val task = api.request("POST", "$path/search", json("id" to search.id,"scope" to scope.wire)).obj("task")
+  check(task.text("id") == id) { "Server did not confirm the search decision" }
+ }
+ suspend fun stop(): String {
+  val result = api.request("POST", "$path/stop", json()).obj("task")
+  check(result.text("id") == id) { "Server returned a different research task" }
+  return result.text("status").also { check(it in setOf("revoked", "cancelled", "completed", "failed", "expired")) { "Server did not confirm cancellation; research may still be running" } }
  }
 }

@@ -27,6 +27,10 @@ Native launch, runtime XAML, PasswordVault, title bar, accessibility, installati
 
 ## Update panel acceptance
 
-Settings mounts the `EveryoneSoftware.WindowsCommon` update panel directly and uses its shared card chrome for the six Agent-owned sections. Agent still owns the changelog, update discovery, package verification and restart. The shared panel displays checksum verification as a message in its busy download state; the restart action remains unavailable until verification finishes.
+Settings mounts the `EveryoneSoftware.WindowsCommon` update panel directly and uses its shared card chrome for the Agent-owned sections. Agent still owns the changelog, update discovery, package verification and restart. The shared panel displays checksum verification as a message in its busy download state; the restart action remains unavailable until verification finishes.
 
 Use an installed build with the changelog reader and a newer Windows offer. Verify the background check only discovers the offer. In Settings, confirm the compact current and offered version headings, activate both disclosures with the keyboard, and verify that only activating a commit or comparison link opens the browser. Check the links and wrapping at narrow width and increased text scale. Verify Download reaches Ready without restarting, and that only Restart and install applies the update. An offer from an older manifest without embedded history should remain downloadable and show Changelog unavailable.
+
+## Search permission acceptance
+
+Use the isolated real-router native fixture from `AGENTS.md` and a disposable test account. With a fixture Brave key starting `synthetic-native-`, compare ordinary chat with an opted-in chat. Verify that the transcript displays the exact query, defaults to Allow once, and selecting a duration does not send approval until the primary button is activated. Test keyboard and mouse, dismissal of the duration menu, long query wrapping, and Cancel while an approval or chat reply is in flight. In Settings → Permissions, verify conversation/account scopes and revoke a grant; the next opted-in search outside a remaining grant should prompt again. Check that a permission changed elsewhere is reconciled by Refresh permissions. Do not use live credentials for this fixture.

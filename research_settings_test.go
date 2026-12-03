@@ -117,11 +117,36 @@ func TestResearchSettingsLifecyclePersistenceAndIsolation(t *testing.T) {
 	if ov.Configured {
 		t.Fatal("cross-owner key")
 	}
+	grantBody := func(cookie *http.Cookie) string {
+		t.Helper()
+		w := researchRequest(h, cookie, "GET", "/api/research/permissions", "")
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("permissions: %d %s", w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	if !strings.Contains(grantBody(c), `"grants":[]`) {
+		t.Fatal("saving a search key created a permission")
+	}
+	for _, fixture := range []struct {
+		id     string
+		cookie *http.Cookie
+	}{{"primary-always", c}, {"other-always", other}} {
+		if _, err := a.db.Exec(`INSERT INTO research_search_grants(id,user_id) VALUES(?,?)`, fixture.id, mustSettingsUser(t, a, fixture.cookie).ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	settingsResult(t, researchRequest(h, c, "POST", "/api/research/settings/remove", settingsRevision("stale-revision")), 409)
 	settingsResult(t, researchRequest(h, c, "POST", "/api/research/settings/remove", settingsRevision("")), 409)
+	if !strings.Contains(grantBody(c), `"id":"primary-always"`) {
+		t.Fatal("stale key removal affected a valid grant")
+	}
 	removed := settingsResult(t, researchRequest(h, c, "POST", "/api/research/settings/remove", settingsRevision(v.Revision)), 200)
 	if removed.Configured || removed.Revision == "" || removed.Revision == v.Revision || removed.KeySuffix != "" {
 		t.Fatal("missing tombstone", removed)
+	}
+	if !strings.Contains(grantBody(c), `"grants":[]`) || !strings.Contains(grantBody(other), `"id":"other-always"`) {
+		t.Fatal("key removal did not clear only the owner's grants")
 	}
 	settingsResult(t, researchRequest(h, c, "POST", "/api/research/settings/verify", settingsBody(settingsTestKey, v.Revision)), 409)
 	if calls.Load() != 1 {

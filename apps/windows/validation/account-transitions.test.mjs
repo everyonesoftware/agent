@@ -15,7 +15,8 @@ test('all account transitions use the sensitive view reset boundary',()=>{
  assert.match(body(main,'ResetAccountView'),/C<PasswordBox>\(name\)\.Password=""/);
  assert.match(body(main,'ResetAccountView'),/ShowSettings\(false\)/);
  for(const name of ['SignedInAs','AccountInitial','HistorySearch','ServerDescription','ProviderMessage','ResearchStatus','DeviceCode','AllowanceFreshness','AllowanceMessage','BudgetTimezone','Username','LoginFeedback'])assert.ok(body(main,'ResetAccountView').includes(`"${name}"`),name);
- for(const name of ['DeviceLogin','StopResearch','RevokeResearch'])assert.ok(body(main,'ResetAccountView').includes(`"${name}"`),name);
+ assert.ok(body(main,'ResetAccountView').includes('"DeviceLogin"'));
+ for(const clear of ['ClearSearchConsent','ClearSearchPermissions'])assert.ok(body(main,'ResetAccountView').includes(`${clear}()`),clear);
  assert.match(body(main,'ResetAccountView'),/rendering=true/);
  assert.match(body(main,'ResetAccountView'),/C<CheckBox>\("ResearchToggle"\)\.IsChecked=false/);
  assert.match(body(main,'ResetAccountView'),/"BudgetEnabled","MemoryEnabled".*IsOn=false/);

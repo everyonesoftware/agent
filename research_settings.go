@@ -230,6 +230,9 @@ func (s *researchSettingsService) persist(userID, token, expected string, next r
 	// Same-revision checks never write a stale captured usage value. Replacement
 	// and removal atomically discard the old revision's snapshot.
 	if next.Revision != current.Revision {
+		if _, err = tx.Exec(`DELETE FROM research_search_grants WHERE user_id=?`, userID); err != nil {
+			return err
+		}
 		if next.apiKey != "" && next.apiKey == current.apiKey && current.Usage != nil {
 			currentTime, _ := time.Parse(time.RFC3339Nano, current.Usage.ObservedAt)
 			nextTime := time.Time{}
@@ -438,6 +441,7 @@ func (s *researchService) invalidateUserLocked(userID string) {
 	for _, task := range s.tasks {
 		if task.owner == userID && !terminalResearch(task.Status) {
 			task.Status = "revoked"
+			task.PendingSearch = nil
 			if task.cancel != nil {
 				task.cancel()
 			}

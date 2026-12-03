@@ -7,6 +7,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,9 +26,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -101,7 +109,7 @@ class MainActivity: ComponentActivity() {
   }
  } }
  }
- if(state.pendingResearch!=null) AlertDialog(onDismissRequest={},title={ Text("Allow public-web research?") },text={ Column { Text("This task may send searches to Brave Search. Permission applies only to this task; ordinary chat remains tool-free."); Text(state.pendingResearch!!.toString(),style=MaterialTheme.typography.bodySmall) } },confirmButton={ TextButton(onClick={ controller.approveResearch() },enabled=!state.busy) { Text("Allow this task") } },dismissButton={ Column { TextButton(onClick={ controller.answerWithoutBrowsing() },enabled=!state.busy) { Text("Answer without browsing") }; TextButton(onClick={ controller.endResearch() },enabled=!state.busy) { Text("Cancel") } } })
+
  } } }
 }
 @Composable private fun Login(controller: AgentController,state: AgentState) {
@@ -116,18 +124,70 @@ class MainActivity: ComponentActivity() {
 }
 @Composable private fun ChatView(controller: AgentController,state: AgentState) {
  var draft by remember(state.conversation) { mutableStateOf("") }; var browse by remember { mutableStateOf(false) }; var models by remember { mutableStateOf(false) }
+ val focus=LocalFocusManager.current
+ val transcript=state.messages+listOfNotNull(state.researchPrompt)
+ val pending=state.pendingResearch
  Column(Modifier.fillMaxSize()) {
   val list=androidx.compose.foundation.lazy.rememberLazyListState()
-  LaunchedEffect(state.messages.size) { if(state.messages.isNotEmpty()) list.animateScrollToItem(state.messages.lastIndex) }
-  LazyColumn(Modifier.weight(1f).fillMaxWidth(),state=list,contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-   if(state.messages.isEmpty()) item { Column(Modifier.padding(top=48.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) { Text("What’s on your mind?",style=MaterialTheme.typography.headlineMedium); Text("Start a conversation. Your history stays on your Agent server.") } }
-   items(state.messages) { message -> Column(Modifier.fillMaxWidth().background(if(message.text("role")=="user") Color(0xff2b332d) else Color.Transparent,MaterialTheme.shapes.medium).padding(12.dp)) { Text(if(message.text("role")=="user") "You" else "Agent",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium); SelectionContainer { Text(message.text("content")) }; if(message.text("run_id").isNotEmpty()) TextButton(onClick={ controller.inspectRun(message.text("run_id")) }) { Text("Inspect run") } } }
+  LaunchedEffect(transcript.size,pending?.id) { if(transcript.isNotEmpty()) list.animateScrollToItem(transcript.size-1+if(pending!=null) 1 else 0) }
+  LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("chat-transcript"),state=list,contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+   if(transcript.isEmpty()) item { Column(Modifier.padding(top=48.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) { Text("What’s on your mind?",style=MaterialTheme.typography.headlineMedium); Text("Start a conversation. Your history stays on your Agent server.") } }
+   items(transcript) { message -> Column(Modifier.fillMaxWidth().background(if(message.text("role")=="user") Color(0xff2b332d) else Color.Transparent,MaterialTheme.shapes.medium).padding(12.dp)) { Text(if(message.text("role")=="user") "You" else "Agent",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium); SelectionContainer { Text(message.text("content")) }; if(message.text("run_id").isNotEmpty()) TextButton(onClick={ controller.inspectRun(message.text("run_id")) }) { Text("Inspect run") } } }
+   if(pending!=null) item(key="search-${state.activeResearch}-${pending.id}") {
+    SearchPermissionCard(pending,!state.researchStopping,{ controller.approveResearch(state.activeResearch,pending,it) },{ controller.endResearch(state.activeResearch) })
+   }
   }
   Column(Modifier.fillMaxWidth().background(Color(0xff181b1a)).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
    Box { TextButton(onClick={ models=true },enabled=!state.busy) { Text(state.models.firstOrNull { it.text("id")==state.model }?.text("name")?.ifBlank { state.model } ?: "Select model") }; DropdownMenu(expanded=models,onDismissRequest={ models=false }) { state.models.forEach { model -> DropdownMenuItem(text={ Text(model.text("name").ifBlank { model.text("id") }) },onClick={ controller.chooseModel(model.text("id")); models=false }) } } }
-   Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(browse,{ browse=it },enabled=!state.busy); Text("Request web research",style=MaterialTheme.typography.bodySmall) }
+   Row(Modifier.toggleable(browse,enabled=!state.busy,role=Role.Checkbox,onValueChange={ browse=it }).heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
+    Checkbox(browse,null,enabled=!state.busy,modifier=Modifier.padding(horizontal=12.dp)); Text("Request web research",style=MaterialTheme.typography.bodySmall)
+   }
    OutlinedTextField(draft,{ draft=it },placeholder={ Text("Message Agent…") },modifier=Modifier.fillMaxWidth().heightIn(max=180.dp).testTag("composer"),maxLines=5,enabled=!state.busy)
-   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) { if(state.activeResearch.isNotEmpty()) Action("Stop research") { controller.endResearch("stop") }; Button(onClick={ controller.send(draft,browse); draft="" },enabled=!state.busy && draft.isNotBlank() && state.model.isNotBlank(),modifier=Modifier.testTag("send")) { Text("Send") } }
+   Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
+    if(state.activeResearch.isNotEmpty() && pending==null) Action("Stop research",!state.researchStopping) { controller.endResearch(state.activeResearch) }
+    Button(onClick={
+     val searchThisMessage=browse
+     browse=false
+     if(searchThisMessage) focus.clearFocus()
+     controller.send(draft,searchThisMessage)
+     draft=""
+    },enabled=!state.busy && draft.isNotBlank() && state.model.isNotBlank(),modifier=Modifier.testTag("send")) { Text("Send") }
+   }
+  }
+ }
+}
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun SearchPermissionCard(search: PendingSearch,enabled: Boolean,approve: (SearchScope)->Unit,cancel: ()->Unit) {
+ var scope by remember { mutableStateOf(SearchScope.ONCE) }
+ var menu by remember { mutableStateOf(false) }
+ val scheme=MaterialTheme.colorScheme
+ Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
+  Text("Agent",color=scheme.primary,style=MaterialTheme.typography.labelMedium)
+  Surface(color=Color(0xff242a26),shape=RoundedCornerShape(8.dp),border=BorderStroke(1.dp,Color(0xff46554a))) {
+   Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+    Text("Search the public web?",style=MaterialTheme.typography.titleSmall)
+    Column {
+     Text("Query to send to Brave Search",style=MaterialTheme.typography.labelSmall,color=scheme.onSurfaceVariant)
+     SelectionContainer { Text(search.query,style=MaterialTheme.typography.bodySmall,fontFamily=FontFamily.Monospace) }
+    }
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+     Box {
+      Row(horizontalArrangement=Arrangement.spacedBy(1.dp)) {
+       Button(onClick={ approve(scope) },enabled=enabled,shape=RoundedCornerShape(topStart=6.dp,bottomStart=6.dp),contentPadding=PaddingValues(horizontal=12.dp)) { Text(scope.label) }
+       Button(onClick={ menu=true },enabled=enabled,shape=RoundedCornerShape(topEnd=6.dp,bottomEnd=6.dp),modifier=Modifier.size(48.dp),contentPadding=PaddingValues(0.dp)) {
+        Icon(Icons.Default.KeyboardArrowDown,"Choose approval duration")
+       }
+      }
+      DropdownMenu(expanded=menu && enabled,onDismissRequest={ menu=false }) {
+       for(option in SearchScope.entries) DropdownMenuItem(
+        text={ Text(option.label) },onClick={ scope=option; menu=false },
+        trailingIcon=if(scope==option) { { Icon(Icons.Default.Check,null) } } else null
+       )
+      }
+     }
+     TextButton(onClick=cancel,enabled=enabled) { Text("Cancel") }
+    }
+   }
   }
  }
 }
@@ -137,10 +197,29 @@ class MainActivity: ComponentActivity() {
   item { Section("Connection") { Text("Home server",style=MaterialTheme.typography.titleMedium); Text(state.endpoint); Text(state.user?.text("username").orEmpty()); Action("Refresh connection",!state.busy) { controller.refreshSettings() }; Action("Change server",!state.busy) { controller.changeServer() } } }
   item { Section("ChatGPT Connection") { ChatGPTView(controller,state) } }
   item { Section("Web Research") { ResearchSettings(controller,state) } }
+  item { Section("Permissions") { SearchPermissions(controller,state) } }
   item { Section("Memory") { MemoryView(controller,state) } }
   item { Section("Reset Password") { PasswordView(controller,state) } }
   item { Section("Sign Out") { var confirm by remember { mutableStateOf(false) }; Text("Sign out on this device. Saved conversations stay on your server."); Action("Sign out",!state.busy) { confirm=true }; if(confirm) AlertDialog(onDismissRequest={ confirm=false },title={ Text("Sign out of Agent?") },confirmButton={ TextButton(onClick={ confirm=false; controller.signOut() }) { Text("Confirm sign out") } },dismissButton={ TextButton(onClick={ confirm=false }) { Text("Cancel") } }) } }
  }
+}
+@Composable private fun SearchPermissions(controller: AgentController,state: AgentState) {
+ Text("Saved public-web search permissions are for Brave Search only. Revoking a permission makes Agent ask again unless another saved permission applies.")
+ val grants=state.searchGrants
+ when {
+  grants==null -> Text(if(state.busy) "Loading permissions…" else "Search permissions unavailable. Refresh to try again.")
+  grants.isEmpty() -> Text("No saved search permissions.")
+  else -> grants.forEach { grant ->
+   HorizontalDivider()
+   Column {
+    Text(grant.displayName,style=MaterialTheme.typography.titleSmall)
+    if(grant.scope==SearchScope.SESSION) Text("This conversation",style=MaterialTheme.typography.bodySmall)
+    OutlinedButton(onClick={ controller.revokeSearchGrant(grant) },enabled=!state.busy,
+     modifier=Modifier.semantics { contentDescription="Revoke search permission for ${grant.displayName}" }) { Text("Revoke") }
+   }
+  }
+ }
+ Action("Refresh permissions",!state.busy) { controller.refreshPermissions() }
 }
 @Composable private fun UpdatesView(manager: UpdateManager?) {
  val context=LocalContext.current
@@ -200,7 +279,7 @@ private fun timeText(seconds: Double?): String = if(seconds==null || seconds<=0)
 @Composable private fun ResearchSettings(controller: AgentController,state: AgentState) {
  val settings=state.researchSettings
  var key by remember { mutableStateOf("") }
- Text("Brave Search",style=MaterialTheme.typography.titleMedium); Text(settings?.text("status") ?: "Status unavailable"); Text("Each research task needs your permission. Saving a key does not grant consent.")
+ Text("Brave Search",style=MaterialTheme.typography.titleMedium); Text(settings?.text("status") ?: "Status unavailable"); Text("Saving a key does not grant search permission. Manage saved permissions below.")
  Field("Brave Search API key",key,{ key=it },true)
  Action("Verify and save key",!state.busy && settings!=null && key.isNotBlank()) { controller.researchSetting("verify",key); key="" }
  if(settings?.flag("configured")==true) { Action("Test saved key",!state.busy) { controller.testSavedResearchKey() }; Action("Remove key",!state.busy) { controller.researchSetting("remove") } }

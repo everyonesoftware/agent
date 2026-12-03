@@ -70,6 +70,10 @@ CREATE INDEX IF NOT EXISTS messages_conversation ON messages(user_id, conversati
 		db.Close()
 		return nil, err
 	}
+	if err = migrateResearchPermissions(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err = migrateRuns(db); err != nil {
 		db.Close()
 		return nil, err
@@ -443,6 +447,10 @@ func requestTitle(content string) string {
 }
 
 func (s *accountStore) saveRunExchange(user authUser, conversationID string, messages []chatMessage, runID string) (string, error) {
+	return s.saveRunExchangeWithSearchGrant(user, conversationID, messages, runID, "")
+}
+
+func (s *accountStore) saveRunExchangeWithSearchGrant(user authUser, conversationID string, messages []chatMessage, runID, newSearchGrantID string) (string, error) {
 	now := time.Now().Unix()
 	newConversation := conversationID == ""
 	if newConversation {
@@ -461,6 +469,11 @@ func (s *accountStore) saveRunExchange(user authUser, conversationID string, mes
 		title := requestTitle(messages[0].Content)
 		if _, err = tx.Exec(`INSERT INTO conversations(id,user_id,title,created_at,updated_at) VALUES(?,?,?,?,?)`, conversationID, user.ID, title, now, now); err != nil {
 			return "", err
+		}
+		if newSearchGrantID != "" {
+			if _, err = tx.Exec(`INSERT INTO research_search_grants(id,user_id,conversation_id) VALUES(?,?,?)`, newSearchGrantID, user.ID, conversationID); err != nil {
+				return "", err
+			}
 		}
 	} else {
 		result, updateErr := tx.Exec(`UPDATE conversations SET updated_at=? WHERE id=? AND user_id=?`, now, conversationID, user.ID)

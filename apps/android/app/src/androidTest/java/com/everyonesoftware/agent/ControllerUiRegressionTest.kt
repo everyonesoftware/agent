@@ -15,12 +15,16 @@ import org.junit.Test
 import java.io.Closeable
 import java.net.InetAddress
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class ControllerUiRegressionTest {
  @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
- private inner class Fixture(val pending: Boolean=false, val resets: Boolean=false, val failConsume: Boolean=false, edgeToEdgeChat: Boolean=false) : Closeable {
+ private inner class Fixture(val pending: Boolean=false, val resets: Boolean=false, val failConsume: Boolean=false, edgeToEdgeChat: Boolean=false, search: Boolean=false) : Closeable {
   val requests=CopyOnWriteArrayList<RecordedRequest>()
   val actionPosts get()=requests.filter { it.method=="POST" && it.path!="/api/auth/login" }
+  private val searchFinished=CountDownLatch(1)
+  private val grants="""{"grants":[{"id":"grant-session","scope":"session","conversation_id":"c","title":"Saved conversation"},{"id":"grant-always","scope":"always"}]}"""
   private val profile="profile_abcdefghijklmnopqrstuv"
   private val expiry=4102444800L
   private val status="""{"profile_id":"$profile","connection_id":"connection","state":"connected","available":true,"resets":{"available_count":1,"expirations":[{"count":1,"expires_at":$expiry}],"details_complete":true,"next":{"credit_id":"first-credit","expires_at":$expiry},"history":[{"kind":"expired","at":1795050000}]}}"""
@@ -40,6 +44,12 @@ class ControllerUiRegressionTest {
       """{"outcome":"reset","status":{"profile_id":"$profile","connection_id":"connection","state":"connected","available":true,"resets":{"available_count":0,"expirations":[],"details_complete":true,"history":[{"kind":"used","at":1796000000},{"kind":"expired","at":1795050000}]}}}"""
      "/api/research/settings" -> "{\"settings\":{\"revision\":\"current-revision\",\"configured\":true}}"
      "/api/research/settings/check" -> "{}"
+     "/api/research/permissions" -> grants
+     "/api/research/permissions/revoke" -> """{"grants":[{"id":"grant-always","scope":"always"}]}"""
+     "/api/research/tasks" -> if(r.path=="/api/research/tasks?mode=search") """{"task":{"id":"t","scope":"public_web_search","status":"approved","search_available":true}}""" else "{}"
+     "/api/research/tasks/t" -> """{"task":{"id":"t","status":"running","pending_search":{"id":"search-1","query":"LED bulb recycling Portland"}}}"""
+     "/api/research/tasks/t/search" -> { searchFinished.countDown(); """{"task":{"id":"t","status":"running"}}""" }
+     "/api/chat" -> { searchFinished.await(45,TimeUnit.SECONDS); """{"reply":"Search result answer","conversation_id":"c"}""" }
      "/api/memories" -> "{\"entries\":[]}"
      "/auth/start" -> "{\"connected\":true,\"profile_id\":\"profile_abcdefghijklmnopqrstuv\"}"
      else -> return MockResponse().setResponseCode(404).setBody("{\"error\":\"Not found\"}")
@@ -55,7 +65,7 @@ class ControllerUiRegressionTest {
    }
    compose.waitUntil(30000) { !controller.state.value.busy }
    assertNotNull("Fixture sign-in failed: ${controller.state.value.error}; requests=${requests.map { it.path }}",controller.state.value.user)
-   if(!edgeToEdgeChat) {
+   if(!edgeToEdgeChat && !search) {
     compose.onNodeWithContentDescription("Settings").performClick()
     compose.waitUntil(30000) { !controller.state.value.busy }
     assertNotNull("Fixture Settings failed: ${controller.state.value.error}; requests=${requests.map { it.path }}",controller.state.value.researchSettings)
@@ -66,7 +76,47 @@ class ControllerUiRegressionTest {
    compose.onNodeWithText(label).performClick()
    compose.waitUntil(10000) { !controller.state.value.busy }
   }
-  override fun close() { compose.runOnUiThread { controller.close() }; server.close() }
+  override fun close() { searchFinished.countDown(); compose.runOnUiThread { controller.close() }; server.close() }
+ }
+ @Test fun inlineSearchScopeSelectionDoesNotApproveUntilPrimaryAction() {
+  Fixture(search=true).use { f ->
+   compose.onNode(hasText("Request web research") and hasClickAction()).performClick()
+   compose.onNodeWithTag("composer").performTextInput("Where can I recycle LED bulbs?")
+   compose.onNodeWithTag("send").performClick()
+   compose.waitUntil(30000) { f.controller.state.value.pendingResearch!=null }
+   compose.onNodeWithText("Search the public web?").assertIsDisplayed()
+   compose.onNodeWithText("Query to send to Brave Search").assertIsDisplayed()
+   compose.onNodeWithText("LED bulb recycling Portland").assertIsDisplayed()
+   compose.onNodeWithText("Allow once").assertIsDisplayed()
+   compose.onNodeWithContentDescription("Choose approval duration").performClick()
+   compose.onNodeWithText("Allow always").performClick()
+   compose.onNodeWithContentDescription("Choose approval duration").assertIsDisplayed()
+   compose.onNodeWithText("Allow session").assertDoesNotExist()
+   assertFalse(f.actionPosts.any { it.path=="/api/research/tasks/t/search" })
+   compose.onNodeWithText("Allow always").performClick()
+   compose.waitUntil(30000) { !f.controller.state.value.busy }
+   val decision=f.actionPosts.single { it.path=="/api/research/tasks/t/search" }
+   assertEquals(json("id" to "search-1","scope" to "always"),parseObject(decision.body.clone().readUtf8()))
+   compose.onNodeWithText("Search the public web?").assertDoesNotExist()
+   compose.onNodeWithText("Search result answer").assertIsDisplayed()
+  }
+ }
+ @Test fun permissionsRevokeReadsBackRemainingGrants() {
+  Fixture().use { f ->
+   val settings=compose.onNodeWithTag("settings-scroll")
+   settings.performScrollToNode(hasText("Permissions"))
+   compose.onNodeWithText("Permissions").assertExists()
+   val revoke=hasContentDescription("Revoke search permission for Saved conversation")
+   settings.performScrollToNode(revoke)
+   compose.onNode(revoke).performClick()
+   compose.waitUntil(30000) { !f.controller.state.value.busy }
+   val request=f.actionPosts.single()
+   assertEquals("/api/research/permissions/revoke",request.path)
+   assertEquals(json("id" to "grant-session"),parseObject(request.body.clone().readUtf8()))
+   compose.onNode(revoke).assertDoesNotExist()
+   settings.performScrollToNode(hasText("All conversations"))
+   compose.onNodeWithText("All conversations").assertIsDisplayed()
+  }
  }
  @Test fun edgeToEdgeConversationMenuIsBelowStatusBarAndOpensWithTouch() {
   Fixture(edgeToEdgeChat=true).use {

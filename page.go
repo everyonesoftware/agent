@@ -249,21 +249,36 @@ const homePage = `<!doctype html>
     .message-text > :last-child { margin-bottom: 0; }
     .research-opt-in { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); min-height: 32px; }
     .research-opt-in input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
-    .research-card { display: flex; flex-direction: column; padding: 14px; margin-bottom: 10px; border: 1px solid #596b50; border-radius: 8px; background: #272e28; max-height: min(55dvh, 430px); overflow: hidden; overflow-wrap: anywhere; }
-    .research-consent-copy { overflow: auto; min-height: 0; }
-    .research-card > .research-actions { flex-shrink: 0; padding-top: 8px; }
-    .research-card h2 { font-size: 15px; margin: 0 0 8px; }
-    .research-card p { margin: 8px 0; font-size: 12px; line-height: 1.5; }
-    .research-card pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; }
-    .research-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    .research-actions button { min-height: 44px; white-space: normal; }
-    #research-approve { background: #35442e; color: #d1e7c5; }
-    #research-scope { margin-bottom: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #252c26; max-height: 28dvh; overflow: auto; }
-    .research-badge { align-self: center; color: #c1d7b6; font-size: 12px; margin-right: auto; }
-    #research-permission-details p, #research-control-feedback { font-size: 12px; margin: 8px 0; overflow-wrap: anywhere; }
-    #research-control-feedback:empty { display: none; }
-    #research-consent:not([hidden]) ~ .hint { display: none; }
-    .research-card[hidden], #research-scope[hidden] { display: none; }
+    .research-card { width: fit-content; max-width: calc(100% - 28px); margin: 8px 0 0 28px; padding: 12px; border: 1px solid #46554a; border-radius: 8px; background: #242a26; overflow-wrap: anywhere; }
+    .research-card h2 { font-size: 15px; font-weight: 650; margin: 0; }
+    .research-card dl { margin: 6px 0 0; }
+    .research-card dt { color: var(--muted); font-size: 11px; margin-bottom: 2px; }
+    .research-card dd { margin: 0; white-space: pre-wrap; font-size: 12px; }
+    .research-card code { font-family: ui-monospace, Consolas, monospace; }
+    .research-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .research-card .research-actions { margin-top: 10px; }
+    .research-actions button, .research-settings-grant button { min-height: 44px; font-size: 12px; }
+    .research-split { position: relative; display: inline-flex; }
+    .research-split > button { background: var(--accent); color: #192219; font-weight: 650; border-radius: 6px 0 0 6px; }
+    .research-split > button:hover:not(:disabled) { background: #c7e3ba; }
+    .research-split > button:focus-visible { z-index: 2; }
+    #research-approve { min-width: 104px; padding: 7px 12px; }
+    #research-scope-toggle { width: 44px; padding: 0; border-radius: 0 6px 6px 0; border-left: 1px solid #19221944; }
+    #research-scope-toggle svg { vertical-align: middle; }
+    .research-scope-options { position: absolute; z-index: 3; top: calc(100% + 5px); left: 0; width: 152px; padding: 4px; border: 1px solid #536357; border-radius: 6px; background: #252d27; box-shadow: 0 8px 20px #0005; }
+    .research-scope-options button { display: flex; align-items: center; justify-content: space-between; width: 100%; border-radius: 4px; padding: 6px 8px; }
+    .research-scope-options button:hover, .research-scope-options button:focus-visible { background: #343f36; }
+    .research-scope-options button[aria-pressed="true"] { color: var(--accent); }
+    .research-scope-options button[aria-pressed="true"]::after { content: '✓'; }
+    .message:has(.research-scope-options:not([hidden])) { padding-bottom: 105px; }
+    #research-scope { margin-bottom: 8px; }
+    .chat-thread:has(#research-consent:not([hidden])) #research-scope { display: none; }
+    #research-scope .research-actions > span { color: var(--muted); font-size: 12px; }
+    #research-feedback, #research-control-feedback { font-size: 12px; margin: 7px 0 0; overflow-wrap: anywhere; }
+    #research-feedback:empty, #research-control-feedback:empty, #permissions-error:empty { display: none; }
+    #permissions-list { padding: 0; margin: 0; list-style: none; }
+    .research-settings-grant { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+    @media (max-width: 660px) { .research-card { margin-left: 0; max-width: 100%; } }
     .composer-wrap { width: 100%; max-width: 796px; margin: 0 auto; padding: 10px 28px 18px; border: 0; }
     .notice { min-height: 18px; color: var(--muted); font-size: 11px; margin: 0 0 8px; }
     .notice.error { color: #efada5; }
@@ -635,10 +650,18 @@ const homePage = `<!doctype html>
             <p>This snapshot reflects Brave’s reported quota across apps, not only Agent. Limit windows and reset times come from Brave. Check your Brave dashboard for current availability, plan and billing details.</p>
             </details>
           </section>
-          <p id="research-key-consent" class="connection-detail">Saving a key does not approve research. Each task still needs your permission.</p>
+          <p id="research-key-consent" class="connection-detail">Saving a key does not grant permission to search. Manage search permissions below.</p>
           <details class="connection-help"><summary>About your search key</summary><p>Get a Search API key from your Brave Search account. Agent stores it on this server for your user; it is never sent in model messages. Only its suffix is shown after saving.</p><p>Updating or removing your key stops your active research permissions; other users are unaffected.</p></details>
         </section>
         <dialog id="research-key-remove-dialog" class="connection-dialog" aria-labelledby="research-key-remove-title"><h2 id="research-key-remove-title">Remove your Brave Search key?</h2><p>This removes the key from your Agent account and stops your active research permissions. It does not revoke the key at Brave. Public-page retrieval and your ChatGPT connection are unaffected.</p><div class="dialog-actions"><button id="research-key-keep" class="reset" type="button">Keep key</button><button id="research-key-remove-confirm" class="reset danger" type="button">Remove Brave key</button></div></dialog>
+        <section class="settings-card" id="permissions-card" aria-labelledby="permissions-title">
+          <h2 id="permissions-title" tabindex="-1">Permissions</h2>
+          <p>Manage permission to send queries to Brave Search. These grants do not allow Agent to open web pages or use other tools.</p>
+          <p id="permissions-status" class="connection-detail" role="status"></p>
+          <ul id="permissions-list" aria-label="Saved search permissions"></ul>
+          <p id="permissions-error" class="menu-error" role="alert"></p>
+          <button type="button" class="reset" id="permissions-retry" hidden>Refresh permissions</button>
+        </section>
         <section class="settings-card" id="memory-card" aria-labelledby="memory-title">
           <h2 id="memory-title">Memory</h2>
           <p>Local storage: saved facts are stored on this Agent server for your account. When enabled, they are included in provider context for new chat requests, not public-web research. Only an explicit save or /remember command writes memory; the model cannot save facts autonomously.</p>
@@ -692,21 +715,26 @@ const homePage = `<!doctype html>
     </section>
     <div class="composer-wrap">
       <p class="notice" id="notice" role="status">Messages and replies are saved to your account after each successful request.</p>
-      <section id="research-scope" aria-label="Active research permissions" hidden>
-        <div class="research-actions"><span class="research-badge">Public web only · this task</span><button type="button" class="reset" id="research-stop">Stop</button><button type="button" class="reset" id="research-permissions" aria-expanded="false" aria-controls="research-permission-details">Permissions</button></div>
-        <div id="research-permission-details" hidden><p>Only public web search and page retrieval for this task. No files, accounts, messages, or memory writes. Revoking prevents further requests; it cannot undo previous requests or recall information already sent.</p><button type="button" class="reset danger" id="research-revoke">Revoke permission</button></div>
+      <section id="research-scope" aria-label="Active web research" hidden>
+        <div class="research-actions"><span>Public web search</span><button type="button" class="reset" id="research-stop">Stop</button></div>
         <p id="research-control-feedback" role="status" aria-live="polite"></p>
       </section>
       <section class="research-card" id="research-consent" aria-labelledby="research-consent-title" hidden>
-        <div class="research-consent-copy" tabindex="0" role="region" aria-label="Research permission disclosure">
-        <h2 id="research-consent-title">Allow public web research for this task?</h2>
-        <p>One task only. Searches and page requests leave this server. Query content may include your current task prompt. The research model receives only the final prompt below, not earlier chat.</p>
-        <p id="research-provider"></p>
-        <p>No files, accounts, messages, or memory writes are allowed. Web content is untrusted; it cannot grant more permissions.</p>
-        <details><summary>Task prompt preview</summary><pre id="research-prompt"></pre></details>
-        <p id="research-feedback" role="status" aria-live="polite"></p>
+        <h2 id="research-consent-title" tabindex="-1">Search the public web?</h2>
+        <dl><dt>Query to send to Brave Search</dt><dd><code id="research-query"></code></dd></dl>
+        <div class="research-actions">
+          <div class="research-split" id="research-split">
+            <button type="button" id="research-approve" disabled>Allow once</button>
+            <button type="button" id="research-scope-toggle" aria-label="Choose approval duration" aria-expanded="false" aria-controls="research-scope-options"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <div id="research-scope-options" class="research-scope-options" role="group" aria-label="Approval duration" hidden>
+              <button type="button" data-scope="once" aria-pressed="true">Allow once</button>
+              <button type="button" data-scope="session" aria-pressed="false">Allow session</button>
+              <button type="button" data-scope="always" aria-pressed="false">Allow always</button>
+            </div>
+          </div>
+          <button type="button" class="reset" id="research-cancel">Cancel</button>
         </div>
-        <div class="research-actions"><button type="button" class="reset" id="research-approve" disabled>Allow for this task</button><button type="button" class="reset" id="research-decline">Answer without browsing</button><button type="button" class="reset" id="research-cancel">Cancel</button><button type="button" class="reset" id="research-retry" hidden>Retry permission request</button></div>
+        <p id="research-feedback" role="status"></p>
       </section>
       <form class="composer" id="chat-form" autocomplete="off">
         <label class="visually-hidden" for="message-input">Message</label>
@@ -2103,6 +2131,12 @@ const homePage = `<!doctype html>
         if (searchBusy || searchUnknown || !searchData) return;
         if (action === 'verify' && !searchKey.value.trim()) { searchEl('research-key-error').textContent = 'Enter a Brave Search API key.'; searchKey.focus(); return; }
         const epoch = searchEpoch;
+        const changesKey = action === 'verify' || action === 'remove';
+        if (changesKey) {
+          permissionKeyChanging = true;
+          clearPermissions();
+          permissionEl('status').textContent = 'Updating search permissions…';
+        }
         searchBusy = true; searchEl('research-key-error').textContent = ''; searchEl('research-key-feedback').textContent = ''; renderSearchSettings();
         let message = '', success = false;
         try {
@@ -2132,11 +2166,15 @@ const homePage = `<!doctype html>
           } catch (_) { message = 'Outcome unknown: the server may have saved this change. Retry settings to review it before making another change.'; }
         } finally {
           searchBusy = false;
+          if (changesKey) {
+            permissionKeyChanging = false;
+            if (!settingsPanel.hidden) void readSearchPermissions();
+          }
           if (searchDialog.open) searchDialog.close();
           if (epoch === searchEpoch && !settingsPanel.hidden) {
             if (!searchEditing && searchData) searchExpectedRevision = searchData.revision;
             searchEl('research-key-error').textContent = message;
-            searchEl('research-key-feedback').textContent = success ? (action === 'verify' ? 'Brave key verified and saved. Research still needs task permission.' : action === 'remove' ? 'Brave key removed here, not revoked at Brave.' : 'One connection test completed. See the last verification status above.') : '';
+            searchEl('research-key-feedback').textContent = success ? (action === 'verify' ? 'Brave key verified and saved. Saving the key does not grant search permission.' : action === 'remove' ? 'Brave key removed here, not revoked at Brave.' : 'One connection test completed. See the last verification status above.') : '';
             renderSearchSettings();
             if (success && action === 'verify') searchEl('research-key-replace').focus();
             if (success && action === 'remove') searchKey.focus();
@@ -2596,11 +2634,85 @@ const homePage = `<!doctype html>
       });
       window.addEventListener('pagehide', resetMemory);
 
+      const permissionEl = id => document.getElementById('permissions-' + id);
+      const permissionsPath = '/api/research/permissions';
+      let permissionsEpoch = 0, permissionsMutation = null, permissionKeyChanging = false;
+
+      function clearPermissions() {
+        ++permissionsEpoch;
+        permissionEl('list').replaceChildren();
+        permissionEl('status').textContent = '';
+        permissionEl('error').textContent = '';
+        permissionEl('retry').hidden = true;
+      }
+      function renderPermissions(data) {
+        if (!Array.isArray(data.grants)) throw new Error('Search permissions could not be read.');
+        const list = permissionEl('list');
+        list.replaceChildren();
+        for (const grant of data.grants) {
+          if (!grant?.id || !['session','always'].includes(grant.scope)) continue;
+          const label = grant.scope === 'always' ? 'All conversations' : 'Conversation: ' + (grant.title || 'Untitled');
+          const row = runNode('li', undefined, 'research-settings-grant');
+          const button = runNode('button', 'Revoke', 'reset danger');
+          button.type = 'button';
+          button.setAttribute('aria-label', 'Revoke search permission for ' + label);
+          button.addEventListener('click', () => void revokeSearchPermission(grant.id));
+          row.append(runNode('span', label), button);
+          list.append(row);
+        }
+        permissionEl('status').textContent = list.childElementCount ? '' : 'No saved search permissions.';
+      }
+      async function readSearchPermissions(unconfirmedId = '') {
+        if (permissionKeyChanging) return;
+        clearPermissions();
+        const epoch = permissionsEpoch;
+        permissionEl('status').textContent = 'Loading search permissions…';
+        await permissionsMutation?.catch(() => {});
+        if (epoch !== permissionsEpoch) return;
+        try {
+          const data = await researchAPI(permissionsPath);
+          if (epoch !== permissionsEpoch) return;
+          renderPermissions(data);
+          if (unconfirmedId && data.grants.some(grant => grant.id === unconfirmedId)) {
+            permissionEl('error').textContent = 'Revocation was not confirmed. This search permission is still listed.';
+          }
+        } catch (_) {
+          if (epoch !== permissionsEpoch) return;
+          permissionEl('status').textContent = '';
+          permissionEl('error').textContent = 'Could not load search permissions.';
+          permissionEl('retry').hidden = false;
+        }
+      }
+      async function revokeSearchPermission(id) {
+        if (permissionsMutation || permissionKeyChanging || settingsPanel.hidden) return;
+        const epoch = permissionsEpoch;
+        const restoreFocus = permissionEl('list').contains(document.activeElement);
+        for (const button of permissionEl('list').querySelectorAll('button')) button.disabled = true;
+        permissionEl('status').textContent = 'Revoking search permission…';
+        permissionsMutation = researchAPI(permissionsPath + '/revoke', {id});
+        let refresh = false;
+        try {
+          const data = await permissionsMutation;
+          if (epoch === permissionsEpoch) renderPermissions(data);
+        } catch (_) {
+          refresh = epoch === permissionsEpoch;
+        } finally { permissionsMutation = null; }
+        if (refresh) {
+          // The write may have committed. Reconcile read-only; never replay it.
+          await readSearchPermissions(id);
+          if (epoch + 1 === permissionsEpoch && restoreFocus && document.activeElement === document.body) permissionEl('title').focus();
+          return;
+        }
+        if (epoch === permissionsEpoch && restoreFocus && document.activeElement === document.body) permissionEl('title').focus();
+      }
+      permissionEl('retry').addEventListener('click', () => void readSearchPermissions());
+      window.addEventListener('pagehide', clearPermissions);
+
       function showSettings(open, updateURL = true) {
         if (researchFlow) return;
         closeMemorySuggestions(false);
         if (open) closeRunInspector(false);
-        if (!open) { stopUsage(); leaveSearchSettings(); resetMemory(); }
+        if (!open) { stopUsage(); leaveSearchSettings(); clearPermissions(); resetMemory(); }
         if (updateURL && (window.location.hash === '#settings') !== open) {
           const url = new URL(window.location.href);
           url.hash = open ? 'settings' : '';
@@ -2617,7 +2729,7 @@ const homePage = `<!doctype html>
         closeAccount(false);
         setSidebar(false, false);
         if (!passwordBusy) { passwordForm.reset(); passwordStatus.textContent = ''; }
-        if (open) { void readSearchSettings(); void readMemory(); document.getElementById('back-to-chat').focus(); if (!connectionBusy) refreshConnectionState(); }
+        if (open) { void readSearchSettings(); void readSearchPermissions(); void readMemory(); document.getElementById('back-to-chat').focus(); if (!connectionBusy) refreshConnectionState(); }
         else input.focus();
       }
       settingsButton.addEventListener('click', function () { showSettings(true); });
@@ -2931,6 +3043,7 @@ const homePage = `<!doctype html>
         if (searchBusy) return;
         resetMemory();
         leaveSearchSettings();
+        clearPermissions();
         const button = this;
         const error = document.getElementById('logout-error');
         error.hidden = true; button.disabled = true;
@@ -2939,7 +3052,7 @@ const homePage = `<!doctype html>
           if (!response.ok) throw new Error('Sign out failed. Please try again.');
           authorizationController?.abort(); authorizationController = null; stopUsage(); stopDeviceLogin();
           window.location.reload();
-        } catch (_) { error.textContent = 'Sign out failed. Please try again.'; error.hidden = false; }
+        } catch (_) { error.textContent = 'Sign out failed. Please try again.'; error.hidden = false; if (!settingsPanel.hidden) void readSearchPermissions(); }
         finally { button.disabled = false; }
       });
 
@@ -3460,173 +3573,172 @@ const homePage = `<!doctype html>
         }
       });
 
-      const researchToggle = document.getElementById('research-toggle');
-      const researchConsent = document.getElementById('research-consent');
-      const researchApprove = document.getElementById('research-approve');
-      const researchRetry = document.getElementById('research-retry');
-      const researchFeedback = document.getElementById('research-feedback');
-      let researchPending = null;
+      const researchEl = id => document.getElementById('research-' + id);
+      const researchToggle = researchEl('toggle'), researchConsent = researchEl('consent');
+      const researchConsentHome = researchConsent.parentElement;
+      const researchApprove = researchEl('approve'), researchCancel = researchEl('cancel');
+      const researchScopeToggle = researchEl('scope-toggle'), researchOptions = researchEl('scope-options');
+      const researchChoices = Array.from(researchOptions.querySelectorAll('button'));
+      const researchSplit = researchEl('split'), researchFeedback = researchEl('feedback');
+      const researchScope = researchEl('scope'), researchStop = researchEl('stop');
+      const researchControlFeedback = researchEl('control-feedback');
       let activeResearch = null;
-      const researchScope = document.getElementById('research-scope');
-      const researchStop = document.getElementById('research-stop');
-      const researchRevoke = document.getElementById('research-revoke');
-      const researchPermissions = document.getElementById('research-permissions');
-      const researchDetails = document.getElementById('research-permission-details');
-      const researchControlFeedback = document.getElementById('research-control-feedback');
-      researchPermissions.addEventListener('click', function () {
-        researchDetails.hidden = !researchDetails.hidden;
-        researchPermissions.setAttribute('aria-expanded', String(!researchDetails.hidden));
-      });
-      async function endResearch(action) {
-        const state = activeResearch;
-        if (!state || state.controlBusy) return;
-        state.controlBusy = true;
-        researchStop.disabled = researchRevoke.disabled = true;
-        researchControlFeedback.textContent = action === 'revoke' ? 'Requesting revocation…' : 'Requesting stop…';
-        try {
-          const result = await researchAPI('/api/research/tasks/' + encodeURIComponent(state.id) + '/' + action, {});
-          if (activeResearch !== state) return;
-          if (result.task?.status !== (action === 'revoke' ? 'revoked' : 'cancelled')) throw new Error('Server did not confirm the request. Try again.');
-          state.terminal = action === 'revoke' ? 'Research permission revoked.' : 'Research stopped.';
-          state.controller.abort();
-        } catch (error) {
-          if (activeResearch !== state) return;
-          researchControlFeedback.textContent = error.message + ' Research may still be running; retry Stop or Revoke.';
-        } finally {
-          state.controlBusy = false;
-          if (activeResearch === state) researchStop.disabled = researchRevoke.disabled = false;
-        }
-      }
-      function requestEndResearch(action) {
-        const state = activeResearch;
-        if (state && !state.controlBusy) state.controlPromise = endResearch(action);
-      }
-      researchStop.addEventListener('click', function () { requestEndResearch('stop'); });
-      researchRevoke.addEventListener('click', function () { requestEndResearch('revoke'); });
-      async function researchAPI(path, payload) {
+      let researchChoice = researchChoices[0];
+
+      async function researchAPI(path, payload, signal) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 10000);
         try {
-          const response = await fetch(path, { method: payload === undefined ? 'GET' : 'POST', cache: 'no-store', signal: controller.signal,
-            headers: { 'Content-Type': 'application/json' }, body: payload === undefined ? undefined : JSON.stringify(payload) });
+          const response = await fetch(path, {method:payload === undefined ? 'GET' : 'POST', cache:'no-store',
+            signal:signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+            headers:{'Content-Type':'application/json'}, body:payload === undefined ? undefined : JSON.stringify(payload)});
           const result = await response.json();
-          if (!response.ok) throw new Error(result.error || 'Research permission request failed. Please try again.');
+          if (!response.ok) throw new Error(result.error || 'Research permission request failed.');
           return result;
         } catch (error) {
-          if (controller.signal.aborted) throw new Error('Research permission request timed out. Please retry.');
+          if (controller.signal.aborted) throw new Error('Research permission request timed out.');
           throw error;
         } finally { clearTimeout(timer); }
       }
-      async function finishResearchConsent(state, choice) {
-        if (researchPending !== state || state.cancelling || state.replacing) return;
-        if (choice === null || choice === 'declined') {
-          state.approvalVersion++;
-          state.cancelling = true;
-          researchApprove.disabled = true;
-          try {
-            if (state.task) {
-              const result = await researchAPI('/api/research/tasks/' + encodeURIComponent(state.task.id) + '/revoke', {});
-              if (!['revoked','cancelled','expired','failed','completed'].includes(result.task?.status)) throw new Error('Permission revocation was not confirmed.');
-            }
-          } catch (error) {
-            if (researchPending === state) researchFeedback.textContent = error.message + ' No model request was sent. Retry Cancel or Answer without browsing to close this permission.';
-            state.cancelling = false;
-            return;
-          }
-          state.cancelling = false;
-          if (researchPending !== state) return;
-        }
-        researchPending = null;
-        researchConsent.hidden = true;
-        form.hidden = false;
-        state.resolve(choice);
+
+      function chooseResearchScope(option) {
+        researchChoice = option;
+        for (const choice of researchChoices) choice.setAttribute('aria-pressed', String(choice === option));
+        researchApprove.textContent = option.textContent;
       }
-      async function prepareResearchConsent(state) {
-        if (researchPending !== state || state.preparing || state.cancelling || state.approving) return;
-        state.preparing = true;
-        state.replacing = !!state.task;
-        state.approvalVersion++;
-        document.getElementById('research-cancel').disabled = document.getElementById('research-decline').disabled = state.replacing;
-        researchApprove.disabled = true;
-        researchRetry.hidden = true;
-        researchFeedback.textContent = 'Preparing a task-scoped permission request. No browsing has started.';
-        document.getElementById('research-provider').textContent = 'Checking the configured search provider…';
+      function showResearchOptions(open) {
+        if (researchOptions.hidden === !open) return;
+        researchOptions.hidden = !open;
+        researchScopeToggle.setAttribute('aria-expanded', String(open));
+        if (open) {
+          researchOptions.scrollIntoView({block:'nearest'});
+          researchChoice.focus();
+        }
+      }
+      researchScopeToggle.addEventListener('click', () => showResearchOptions(researchOptions.hidden));
+      for (const option of researchChoices) option.addEventListener('click', () => {
+        chooseResearchScope(option); researchApprove.focus(); showResearchOptions(false);
+      });
+      researchSplit.addEventListener('keydown', event => {
+        if (researchOptions.hidden) {
+          if (event.target === researchScopeToggle && event.key === 'ArrowDown') { event.preventDefault(); showResearchOptions(true); }
+          return;
+        }
+        if (event.key === 'Escape') { event.preventDefault(); researchScopeToggle.focus(); showResearchOptions(false); return; }
+        const index = researchChoices.indexOf(document.activeElement);
+        if (index < 0) return;
+        const count = researchChoices.length;
+        const next = {ArrowDown:(index + 1) % count, ArrowUp:(index - 1 + count) % count, Home:0, End:count - 1}[event.key];
+        if (next !== undefined) { event.preventDefault(); researchChoices[next].focus(); }
+      });
+      researchSplit.addEventListener('focusout', event => { if (!researchSplit.contains(event.relatedTarget)) showResearchOptions(false); });
+      document.addEventListener('pointerdown', event => { if (!researchSplit.contains(event.target)) showResearchOptions(false); });
+
+      function updateResearchControls(state) {
+        const stopping = !!state.controlPromise;
+        researchStop.disabled = researchCancel.disabled = state.finished || stopping;
+        researchApprove.disabled = researchScopeToggle.disabled = state.finished || stopping || state.approving || !state.pending || state.attempted.has(state.pending.id);
+      }
+      function showPendingSearch(state, pending) {
+        if (state.pending?.id === pending?.id) return;
+        state.pending = pending;
+        const hadFocus = researchConsent.contains(document.activeElement);
+        showResearchOptions(false);
+        researchFeedback.textContent = '';
+        researchEl('query').textContent = pending?.query || '';
+        researchConsent.hidden = !pending;
+        state.thinking.querySelector('.message-text').hidden = !!pending;
+        updateResearchControls(state);
+        if (pending) {
+          chooseResearchScope(researchChoices[0]);
+          messageList.scrollTop = messageList.scrollHeight;
+          if (runPanel.hidden) researchEl('consent-title').focus({preventScroll:true});
+        } else if (hadFocus && !researchStop.disabled) researchStop.focus();
+      }
+      async function pollResearch(state) {
+        const revision = state.pollRevision;
         try {
-          if (state.task) {
-            const task = state.task;
-            const result = await researchAPI('/api/research/tasks/' + encodeURIComponent(task.id) + '/revoke', {});
-            if (researchPending !== state || state.task !== task) return;
-            if (!['revoked','cancelled','expired','failed','completed'].includes(result.task?.status)) throw new Error('Permission revocation was not confirmed.');
-            // Replace an immutable identity only after its grant is terminal.
-            state.task = null;
-          }
-          const config = await researchAPI('/api/research');
-          if (researchPending !== state) return;
-          if (!config.available) throw new Error(config.message || 'Public web research is unavailable.');
-          const result = await researchAPI('/api/research/tasks', state.request);
-          if (researchPending !== state) return;
-          state.task = result.task;
-          if (!state.task?.id || state.task.status !== 'pending' || state.task.scope !== 'public_web') throw new Error('Task permission could not be prepared.');
-          document.getElementById('research-provider').textContent = state.task.search_available
-            ? 'Search provider: ' + state.task.search_provider + '. Public pages only.'
-            : 'Public-page retrieval only. Global web search is not configured.';
-          researchFeedback.textContent = 'Permission applies to this request only and expires shortly. Nothing runs until you allow it.';
-          researchApprove.disabled = false;
-        } catch (error) {
-          if (researchPending !== state) return;
-          researchFeedback.textContent = error.message;
-          researchRetry.hidden = false;
+          const {task} = await researchAPI(state.path, undefined, state.controller.signal);
+          if (activeResearch !== state || state.finished || state.controlPromise || state.approving || state.pollRevision !== revision || task?.id !== state.id) return;
+          const pending = task.pending_search;
+          showPendingSearch(state, pending && typeof pending.id === 'string' && pending.id && typeof pending.query === 'string' ? pending : null);
+        } catch (_) {
+          // Read failures never make or retry a grant.
         } finally {
-          state.preparing = state.replacing = false;
-          if (researchPending === state) document.getElementById('research-cancel').disabled = document.getElementById('research-decline').disabled = false;
+          if (activeResearch === state && !state.finished) state.timer = setTimeout(() => void pollResearch(state), 400);
         }
       }
-      function requestResearchConsent(request) {
-        return new Promise(function (resolve) {
-          const state = { request: request, resolve: resolve, task: null, approving: false, approvalVersion: 0 };
-          researchPending = state;
-          form.hidden = true;
-          document.getElementById('research-prompt').parentElement.open = true;
-          document.querySelector('.research-consent-copy').scrollTop = 0;
-          document.getElementById('research-prompt').textContent = request.messages[request.messages.length - 1].content;
-          researchConsent.hidden = false;
-          document.getElementById('research-cancel').focus();
-          void prepareResearchConsent(state);
-        });
-      }
-      researchApprove.addEventListener('click', async function () {
-        const state = researchPending;
-        if (!state?.task || state.approving || state.preparing || state.cancelling || researchApprove.disabled) return;
-        const task = state.task;
-        const approvalVersion = state.approvalVersion;
+      researchApprove.addEventListener('click', async () => {
+        const state = activeResearch;
+        if (!state?.pending || researchApprove.disabled) return;
+        const pending = state.pending;
+        const scope = researchChoice.dataset.scope;
+        state.attempted.add(pending.id);
         state.approving = true;
-        researchApprove.disabled = true;
+        showResearchOptions(false);
         researchFeedback.textContent = 'Confirming permission…';
+        if (researchConsent.contains(document.activeElement)) researchCancel.focus();
+        updateResearchControls(state);
         try {
-          const result = await researchAPI('/api/research/tasks/' + encodeURIComponent(task.id) + '/approve', {});
-          if (researchPending !== state || state.task !== task || state.approvalVersion !== approvalVersion) return;
-          if (result.task?.status !== 'approved') throw new Error('Permission was not approved. Review and retry.');
-          finishResearchConsent(state, task.id);
+          const {task} = await researchAPI(state.path + '/search', {id:pending.id, scope});
+          if (task?.id !== state.id) throw new Error('Approval was not confirmed.');
+          if (activeResearch === state && !state.finished && !state.controlPromise && state.pending === pending) showPendingSearch(state, null);
         } catch (error) {
-          if (researchPending !== state || state.task !== task || state.approvalVersion !== approvalVersion) return;
-          researchFeedback.textContent = error.message + ' No model request was sent. Retry to review a new permission request.';
-          // A failed acknowledgment does not prove the server rejected approval.
-          researchRetry.hidden = false;
-          researchRetry.focus();
-        } finally { state.approving = false; }
+          if (activeResearch === state && !state.finished && !state.controlPromise && state.pending === pending) {
+            researchFeedback.textContent = error.message + ' Agent will check the current request. You can cancel the response.';
+            if (runPanel.hidden) researchCancel.focus();
+          }
+        } finally {
+          // Discard any GET snapshot taken before this decision settled.
+          state.pollRevision++;
+          state.approving = false;
+          if (activeResearch === state) updateResearchControls(state);
+        }
       });
-      researchRetry.addEventListener('click', function () {
-        if (researchPending && !researchPending.approving) void prepareResearchConsent(researchPending);
-      });
-      document.getElementById('research-decline').addEventListener('click', function () {
-        if (researchPending) finishResearchConsent(researchPending, 'declined');
-      });
-      document.getElementById('research-cancel').addEventListener('click', function () {
-        if (researchPending) finishResearchConsent(researchPending, null);
-      });
-      researchConsent.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape') { event.preventDefault(); document.getElementById('research-cancel').click(); }
-      });
+
+      function requestEndResearch() {
+        const state = activeResearch;
+        if (!state || state.finished || state.controlPromise) return;
+        const feedback = state.pending ? researchFeedback : researchControlFeedback;
+        const stopButton = state.pending ? researchCancel : researchStop;
+        const restoreFocus = document.activeElement === stopButton;
+        showResearchOptions(false);
+        feedback.textContent = 'Stopping response…';
+        state.controlPromise = (async () => {
+          try {
+            const {task} = await researchAPI(state.path + '/stop', {});
+            if (activeResearch !== state) return;
+            if (task?.id !== state.id || task.status !== 'cancelled') throw new Error('The server did not confirm cancellation.');
+            state.terminal = 'Response canceled.';
+            state.controller.abort();
+          } catch (error) {
+            if (activeResearch !== state) return;
+            feedback.textContent = error.message + ' The response may still be running.';
+          } finally {
+            state.pollRevision++;
+            state.controlPromise = null;
+            if (activeResearch === state) {
+              updateResearchControls(state);
+              if (restoreFocus && !state.terminal && runPanel.hidden && document.activeElement === document.body) stopButton.focus();
+            }
+          }
+        })();
+        updateResearchControls(state);
+      }
+      researchStop.addEventListener('click', requestEndResearch);
+      researchCancel.addEventListener('click', requestEndResearch);
+
+      function finishResearchExecution(state) {
+        if (state.finished) return;
+        state.finished = true;
+        clearTimeout(state.timer);
+        state.controller.abort();
+        showPendingSearch(state, null);
+        researchConsentHome.insertBefore(researchConsent, form);
+        researchScope.hidden = true;
+        delete researchScope.dataset.taskId;
+        activeResearch = null;
+      }
 
       form.addEventListener('submit', async function (event) {
         event.preventDefault();
@@ -3644,12 +3756,24 @@ const homePage = `<!doctype html>
           researchFlow = true;
           closeMemorySuggestions(false);
           busy = true;
-          setInteractionState();
           input.disabled = true;
-          const choice = await requestResearchConsent(request);
-          input.disabled = false;
-          if (!choice) { researchFlow = false; modelSelect.disabled = researchModelWasDisabled; busy = false; setInteractionState(); input.focus(); return; }
-          if (choice !== 'declined') researchTaskID = choice;
+          setInteractionState();
+          setConversationNotice('Preparing web search…');
+          notice.classList.remove('error');
+          try {
+            const {task} = await researchAPI('/api/research/tasks?mode=search', request);
+            if (!task?.id || task.status !== 'approved' || task.scope !== 'public_web_search') throw new Error('Web search could not be prepared.');
+            if (!task.search_available) throw new Error('Configure Brave Search in Settings before using web search.');
+            researchTaskID = task.id;
+          } catch (error) {
+            showError(error.message || 'Web search could not be prepared.');
+            researchFlow = false;
+            modelSelect.disabled = researchModelWasDisabled;
+            input.disabled = busy = false;
+            setInteractionState();
+            input.focus();
+            return;
+          }
         }
 
         const welcome = document.getElementById('welcome');
@@ -3663,26 +3787,31 @@ const homePage = `<!doctype html>
         setInteractionState();
         setConversationNotice('Waiting for the model…');
         notice.classList.remove('error');
-        const researchExecution = researchTaskID ? { id: researchTaskID, controller: new AbortController(), terminal: '', controlBusy: false } : null;
+        const researchExecution = researchTaskID ? {
+          id:researchTaskID, path:'/api/research/tasks/' + encodeURIComponent(researchTaskID), thinking,
+          controller:new AbortController(), terminal:'', pending:null, attempted:new Set(), finished:false, pollRevision:0
+        } : null;
         if (researchExecution) {
           activeResearch = researchExecution;
+          thinking.querySelector('.message-text').after(researchConsent);
           researchScope.dataset.taskId = researchExecution.id;
           researchScope.hidden = false;
-          researchDetails.hidden = true;
-          researchPermissions.setAttribute('aria-expanded', 'false');
-          researchStop.disabled = researchRevoke.disabled = false;
           researchControlFeedback.textContent = '';
+          updateResearchControls(researchExecution);
         }
 
         try {
-          const response = await fetch('/api/chat', {
+          const responsePromise = fetch('/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             signal: researchExecution?.controller.signal,
             body: JSON.stringify(researchTaskID ? Object.assign({}, request, { research_task_id: researchTaskID }) : request)
           });
+          if (researchExecution) void pollResearch(researchExecution);
+          const response = await responsePromise;
           const result = await response.json();
           if (researchExecution?.controlPromise) await researchExecution.controlPromise;
+          if (researchExecution) finishResearchExecution(researchExecution);
           if (researchExecution?.terminal) throw new Error(researchExecution.terminal);
           if (version !== conversationVersion) return;
           if (!response.ok) {
@@ -3700,6 +3829,7 @@ const homePage = `<!doctype html>
           await refreshConversations();
         } catch (error) {
           if (researchExecution?.controlPromise) await researchExecution.controlPromise;
+          if (researchExecution) finishResearchExecution(researchExecution);
           if (version !== conversationVersion) return;
           thinking.remove();
           if (researchExecution?.terminal) {
@@ -3711,14 +3841,9 @@ const homePage = `<!doctype html>
             if (error.action === 'reauthorize') await refreshConnectionState();
           }
         } finally {
-          if (researchExecution) {
-            activeResearch = null;
-            researchScope.hidden = true;
-            delete researchScope.dataset.taskId;
-          }
           pendingRuns.delete(runID);
           if (inspectedRun === runID) { clearTimeout(runTimer); if (runController) { stopRunPolling(); } void readRun(); }
-          if (optedIn) { researchFlow = false; modelSelect.disabled = researchModelWasDisabled; }
+          if (optedIn) { researchFlow = false; modelSelect.disabled = researchModelWasDisabled; input.disabled = false; }
           busy = false;
           setInteractionState();
           if (settingsPanel.hidden && runPanel.hidden) input.focus();

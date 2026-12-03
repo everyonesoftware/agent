@@ -44,15 +44,24 @@ Start the isolated twenty-minute real-router fixture (no live provider accounts)
 AGENT_NATIVE_FIXTURE=1 AGENT_NATIVE_FIXTURE_PORT=19371 go test -run '^TestNativeClientAcceptanceFixture$' -count=1 -v -timeout=25m .
 ```
 
+For a real-router search check without an emulator, run with the same fixture:
+
+```sh
+AGENT_NATIVE_FIXTURE_URL=http://127.0.0.1:19371/ node apps/android/controller-tests.mjs AgentControllerSearchRouterTest
+```
+
 Install both debug APKs on the owned emulator, reverse only its port, and run:
 
 ```sh
 adb -s "$OWNED_SERIAL" reverse tcp:19371 tcp:19371
 adb -s "$OWNED_SERIAL" shell am instrument -w -r -e agentFixture http://127.0.0.1:19371/ com.everyonesoftware.agent.test/androidx.test.runner.AndroidJUnitRunner > "$RESULT_LOG" 2>&1
-node apps/android/verify-instrumentation.mjs "$RESULT_LOG" 9
+node apps/android/verify-instrumentation.mjs "$RESULT_LOG" 12
 ```
 
 The full suite requires `agentFixture`; omitting it must not report a false pass.
+Its search permission test registers a disposable account and uses only the
+fixture's synthetic Brave transport to exercise inline approval, grant readback,
+revocation and Cancel against the real router.
 The validator requires the exact JUnit total and final instrumentation completion,
 and rejects failures, crashes, assumption skips and truncated output. adb may exit
 zero on a failed test. Keep long instrumentation commands in tracked background

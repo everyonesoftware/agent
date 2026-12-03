@@ -1,7 +1,7 @@
 package com.everyonesoftware.agent
 
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.*
+
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
@@ -18,22 +18,15 @@ class ChatProtocolTest {
   assertEquals(setOf("role", "content"), request.rows("messages").first().keys)
   assertThrows(IllegalArgumentException::class.java) { chatRequest(emptyList(), "x".repeat(8193), "m", "") }
  }
- @Test fun researchRequiresSeparateApprovalAndReusesExactRequest() = runBlocking {
+ @Test fun researchRejectsLegacyBroadPermission() = runBlocking {
   MockWebServer().use { server ->
    server.enqueue(MockResponse().setBody("{\"task\":{\"id\":\"t\",\"status\":\"pending\",\"scope\":\"public_web\"}}"))
-   server.enqueue(MockResponse().setBody("{\"task\":{\"id\":\"t\",\"status\":\"approved\"}}"))
-   server.enqueue(MockResponse().setBody("{\"reply\":\"actual response\",\"conversation_id\":\"c\"}"))
+
    val api = AgentApi(server.url("/").toString(), MemorySessionStore())
    val flow = ResearchFlow(api, chatRequest(emptyList(), "research this", "m", ""))
-   flow.prepare()
+   assertTrue(runCatching { flow.prepare() }.exceptionOrNull() is IllegalArgumentException)
    assertEquals(1, server.requestCount)
-   assertEquals("/api/research/tasks", server.takeRequest().path)
-   val reply = flow.approveAndSend()
-   assertEquals("actual response", reply.text("reply"))
-   assertEquals("/api/research/tasks/t/approve", server.takeRequest().path)
-   val sent = parseObject(server.takeRequest().body.readUtf8())
-   assertEquals("t", sent.text("research_task_id"))
-   assertEquals(flow.request, JsonObject(sent.filterKeys { it != "research_task_id" }))
+   assertEquals("/api/research/tasks?mode=search", server.takeRequest().path)
   }
  }
 }

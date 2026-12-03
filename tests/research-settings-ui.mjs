@@ -11,7 +11,7 @@ const source=await readFile(new URL('page.go',root),'utf8');
 const html=source.slice(source.indexOf('`')+1,source.lastIndexOf('`')).replaceAll('{{APP_VERSION}}','42');
 const initialBudget={enabled:false,maximum:1000,period:'month',timezone:'UTC',revision:'b1',used:240,reserved:0,tracking_started_at:'2026-11-10T18:00:00Z',start_at:'2026-11-01T00:00:00Z',reset_at:'2026-12-01T00:00:00Z'};
 let settings={budget:{...initialBudget},configured:false,provider:'Brave Search',key_suffix:'',revision:'',verified_at:'',last_checked_at:'',status:'not_configured'};
-let mode='',delay=0,auth=true; const calls=[];
+let mode='',delay=0,auth=true,grants=[]; const calls=[];
 const server=createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
  const reply=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
@@ -30,11 +30,13 @@ const server=createServer(async(req,res)=>{
   if(action==='budget')settings={...settings,budget:{...settings.budget,enabled:payload.enabled,maximum:payload.maximum,period:payload.period,timezone:payload.timezone,revision:settings.budget.revision+'s',...(payload.period==='day'?{used:7,start_at:'2026-11-12T00:00:00Z',reset_at:'2026-11-13T00:00:00Z'}:{})}};
   else if(action==='remove')settings={...settings,usage:null,configured:false,key_suffix:'',status:'not_configured',revision:settings.revision+'r'};
   else settings={...settings,configured:true,key_suffix:action==='verify'?payload.api_key.slice(-4):settings.key_suffix,revision:settings.revision+'v',status:'connected',verified_at:'2026-11-12T18:00:00Z',last_checked_at:'2026-11-12T18:00:00Z'};
+  if(action==='verify'||action==='remove')grants=[];
   await new Promise(r=>setTimeout(r,delay));
   if(mode==='lostack'||mode==='lostackoffline'){reply(200,{});return;}
   if(mode==='http503ack'){reply(503,{error:'Gateway lost the acknowledgment after the write.'});return;}
   reply(200,{settings});return;
  }
+ if(url.pathname==='/api/research/permissions'){reply(200,{grants});return;}
  if(url.pathname==='/api/auth/me'){reply(auth?200:401,auth?{id:'fixture',username:'Test'}:{error:'signed out'});return;}
  if(url.pathname==='/api/auth/logout'){auth=false;reply(200,{});return;}
  if(url.pathname==='/api/auth/status'){reply(200,{connected:true,oauth_selected:true,plan_usage_enabled:true});return;}
@@ -98,7 +100,7 @@ try{
  mode='';await click('research-settings-retry');await settled();
  ok(await js("document.querySelector('#research-budget-maximum').value==='2100'"),'Explicit metadata retry preserves cap draft');
  await editBudget('research-budget-maximum','2000');
- ok(await js("Array.from(document.querySelectorAll('.settings-content > .settings-card')).map(e=>e.querySelector('h2').textContent).join('|')==='Current version: 42|ChatGPT connection|Web research|Memory|Reset password|Sign out'"),'Card order includes Memory and preserves existing settings');
+ ok(await js("Array.from(document.querySelectorAll('.settings-content > .settings-card')).map(e=>e.querySelector('h2').textContent).join('|')==='Current version: 42|ChatGPT connection|Web research|Permissions|Memory|Reset password|Sign out'"),'Permissions follows Web research and preserves the existing Settings order');
  await fill();await click('research-key-show');ok(await js("document.querySelector('#research-api-key').type==='text' && document.querySelector('#research-api-key').value.length>0"),'Showing candidate preserves the unsaved value');
  for(const width of [1280,390,320]){
   await cdp('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<600});
@@ -172,7 +174,10 @@ try{
  await click('research-key-remove');ok(await js("document.querySelector('#research-key-remove-dialog').scrollWidth<=document.querySelector('#research-key-remove-dialog').clientWidth && document.querySelector('#research-key-remove-dialog').getBoundingClientRect().bottom<=innerHeight"),'Remove confirmation fits 320px');await key('Escape');await wait("!document.querySelector('#research-key-remove-dialog').open");ok(settings.configured&&await js("!document.querySelector('#research-key-remove-dialog').open"),'Escape keeps saved key');
  await click('research-key-remove');await click('research-key-keep');ok(settings.configured,'Keep key cancels removal');
  await click('research-key-remove');mode='conflict';await click('research-key-remove-confirm');await wait("!document.querySelector('#research-key-remove-dialog').open");await settled();ok(settings.configured&&await js("/review/i.test(document.querySelector('#research-key-error').textContent)"),'Conflict refreshes metadata and requires review');
+ grants=[{id:'fixture-account-grant',scope:'always'}];await click('back-to-chat');await click('settings-button');await wait("document.querySelector('#permissions-list button')");
  mode='lostack';await click('research-key-replace');await fill();await click('research-key-verify');await wait("document.querySelector('#research-key-form').hidden");ok(settings.configured,'Lost save acknowledgment reconciles metadata without replay');
+ await wait("!document.querySelector('#permissions-list button') && document.querySelector('#permissions-status').textContent.includes('No saved')");
+ ok(grants.length===0,'A lost key replacement acknowledgment reloads the grant list without leaving Settings');
  mode='offline';await click('back-to-chat');await click('settings-button');await wait("!document.querySelector('#research-settings-retry').hidden");ok(await js("!/verified|connected/i.test(document.querySelector('#research-settings-badge').textContent) && document.querySelector('#research-usage-panel').hidden"),'Metadata failure never shows stale connected badge or usage');
  mode='';await click('research-settings-retry');await wait("!document.querySelector('#research-key-replace').disabled && !document.querySelector('#research-key-saved').hidden");
  // A lost acknowledgment plus disconnected reconciliation must never claim Connected.

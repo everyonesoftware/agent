@@ -30,11 +30,14 @@ class AgentApi(endpoint: String, private val store: SessionStore) {
  val base = endpoint.toHttpUrl()
  private var token: String? = store.read()?.takeIf { it.endpoint == base.toString() }?.token
  private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).callTimeout(150, TimeUnit.SECONDS).build()
+ private val researchClient by lazy { client.newBuilder().readTimeout(150, TimeUnit.SECONDS).build() }
  suspend fun login(username: String, password: String, register: Boolean): JsonObject = request("POST", if(register) "/api/auth/register" else "/api/auth/login", json("username" to username, "password" to password))
  suspend fun get(path: String): JsonObject = request("GET", path)
  fun cancel() { client.dispatcher.cancelAll() }
  fun forget() { cancel(); token = null; store.write(null) }
- suspend fun request(method: String, path: String, body: JsonObject? = null, headers: Map<String,String> = emptyMap()): JsonObject = withContext(Dispatchers.IO) {
+ suspend fun researchChat(body: JsonObject): JsonObject = request("POST", "/api/chat", body, emptyMap(), researchClient)
+ suspend fun request(method: String, path: String, body: JsonObject? = null, headers: Map<String,String> = emptyMap()): JsonObject = request(method,path,body,headers,client)
+ private suspend fun request(method: String, path: String, body: JsonObject?, headers: Map<String,String>, transport: OkHttpClient): JsonObject = withContext(Dispatchers.IO) {
   require(path.startsWith("/") && !path.startsWith("//"))
   val url = requireNotNull(base.resolve(path))
   require(url.scheme == base.scheme && url.host == base.host && url.port == base.port)
@@ -42,7 +45,7 @@ class AgentApi(endpoint: String, private val store: SessionStore) {
   token?.let { builder.header("Cookie", "everyoneagent_session=$it") }
   headers.forEach { (k,v) -> builder.header(k,v) }
   builder.method(method, if(method == "GET" || method == "HEAD") null else (body?.toString() ?: "{}").toRequestBody("application/json".toMediaType()))
-  val response = client.newCall(builder.build()).await()
+  val response = transport.newCall(builder.build()).await()
   response.use {
    if (it.code in 300..399) throw IOException("Server redirects are not allowed. Enter the final HTTPS server address.")
    val data = it.body?.source()?.let { source -> source.request(4L * 1024 * 1024 + 1); require(source.buffer.size <= 4L * 1024 * 1024) { "Server response too large" }; source.readUtf8() } ?: "{}"

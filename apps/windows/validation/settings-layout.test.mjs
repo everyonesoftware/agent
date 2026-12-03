@@ -12,7 +12,7 @@ const layout = read('MainWindow.ChatLayout.cs');
 test('Settings fits a bounded vertical viewport and groups every section into a card', () => {
   assert.match(shell, /<ScrollViewer x:Name="SettingsView"[^>]*HorizontalContentAlignment="Stretch"[^>]*HorizontalScrollBarVisibility="Disabled"[^>]*HorizontalScrollMode="Disabled"/);
   assert.match(shell, /<Grid x:Name="SettingsColumn"[^>]*MaxWidth="648"[^>]*Padding=/);
-  for (const section of ['Updates', 'Connection', 'ChatGPT', 'Research', 'Memory', 'Password', 'SignOut']) {
+  for (const section of ['Updates', 'Connection', 'ChatGPT', 'Research', 'Permissions', 'Memory', 'Password', 'SignOut']) {
     assert.match(shell, new RegExp(`<ContentControl x:Name="${section}Section"[^>]*IsTabStop="False"`), section);
   }
   assert.doesNotMatch(shell, /x:Key="SettingsCard"/);

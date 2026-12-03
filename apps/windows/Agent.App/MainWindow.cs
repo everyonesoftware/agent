@@ -21,7 +21,7 @@ public sealed partial class MainWindow:Window
     private readonly AccountViewState accountView=new();
     private bool busy,rendering,restoring=true,closed;
     private long accountEpoch;
-    private string activeProfile="",connectionId="",researchTask="";
+    private string activeProfile="",connectionId="";
     private JsonNode? usage,researchSettings,device;
     private ContentDialog? currentDialog;
     private readonly WindowsUpdateController updates;
@@ -58,8 +58,8 @@ public sealed partial class MainWindow:Window
             await openingSettings;
         }, false);
         Hook("SettingsBack", LeaveSettingsAsync, false);
-        Hook("Send",SendAsync);Hook("CancelRequest",()=>{request?.Cancel();return Task.CompletedTask;},false);
-        Hook("StopResearch",()=>EndResearchAsync("stop"),false);Hook("RevokeResearch",()=>EndResearchAsync("revoke"),false);
+        Hook("Send",SendAsync);Hook("CancelRequest",CancelTurnAsync,false);
+        WireSearchConsent();
         WireChatLayout();
         WireSettingsLayout();
         Hook("RefreshConnection",()=>RefreshProviderAsync());Hook("RefreshAllowance",()=>RefreshUsageAsync(true));
@@ -70,6 +70,7 @@ public sealed partial class MainWindow:Window
         Hook("PollDevice",PollDeviceAsync);Hook("CancelDevice",CancelDeviceAsync);
         Hook("UsageHistory",()=>ShowUsageHistoryAsync(false));Hook("ResearchHistory",()=>ShowUsageHistoryAsync(true));
         Hook("SaveBraveKey",()=>ChangeResearchAsync("verify"));Hook("CheckBraveKey",()=>ChangeResearchAsync("check"));Hook("RemoveBraveKey",()=>ChangeResearchAsync("remove"));Hook("SaveBudget",SaveBudgetAsync);
+        Hook("RefreshPermissions",()=>RefreshPermissionsAsync());
         C<ToggleSwitch>("MemoryEnabled").Toggled+=async(_,_)=>{if(!rendering&&!busy)await GuardAsync(async()=>{accountView.Require(SettingsSection.Memory);await Need().PutAsync("/api/memory-settings",new{enabled=C<ToggleSwitch>("MemoryEnabled").IsOn},accountLifetime.Token);await RefreshMemoryAsync();});};
         Hook("AddMemory",()=>EditMemoryAsync(null));Hook("ExportMemory",ExportMemoryAsync);Hook("ResetPassword",ResetPasswordAsync);
         Hook("SignOut",SignOutAsync);Hook("ChangeServer",ChangeServerAsync);Hook("TestConnection",async()=>{await Need().GetAsync("/api/auth/me",accountLifetime.Token);Notify("Connected to your Agent server.",false);});
@@ -98,7 +99,8 @@ public sealed partial class MainWindow:Window
         foreach(string name in new[]{"AddMemory","ExportMemory"})C<Button>(name).IsEnabled=!busy&&accountView.IsLoaded(SettingsSection.Memory);
         C<Button>("ResetPassword").IsEnabled=!busy&&accountView.IsLoaded(SettingsSection.Account);
         C<ListView>("History").IsEnabled=!busy;C<ComboBox>("Accounts").IsEnabled=!busy&&accountView.IsLoaded(SettingsSection.Provider);C<TextBox>("Composer").IsEnabled=!busy;C<ComboBox>("Models").IsEnabled=!busy;C<CheckBox>("ResearchToggle").IsEnabled=!busy;C<ToggleSwitch>("MemoryEnabled").IsEnabled=!busy&&accountView.IsLoaded(SettingsSection.Memory);
-        C<Grid>("RequestActions").Visibility=C<Button>("CancelRequest").Visibility=request is null?Visibility.Collapsed:Visibility.Visible;
+        RenderSearchControls();
+        SetPermissionActions();
     }
     private void Notify(string message,bool error=true){C<InfoBar>("Notice").Message=message;C<InfoBar>("Notice").Severity=error?InfoBarSeverity.Error:InfoBarSeverity.Informational;C<InfoBar>("Notice").IsOpen=true;}
     private void RenderAuth(bool signedIn)
@@ -109,7 +111,9 @@ public sealed partial class MainWindow:Window
     private void ResetAccountView()
     {
         accountEpoch++;accountLifetime.Cancel();accountLifetime.Dispose();accountLifetime=new();request?.Cancel();
-        currentDialog?.Hide();currentDialog=null;chat.Reset();device=usage=researchSettings=null;activeProfile=connectionId=researchTask="";
+        currentDialog?.Hide();currentDialog=null;chat.Reset();device=usage=researchSettings=null;activeProfile=connectionId="";
+        ClearSearchConsent();
+        ClearSearchPermissions();
         rendering=true;
         try
         {
@@ -126,7 +130,7 @@ public sealed partial class MainWindow:Window
                 foreach(string name in new[]{"BudgetEnabled","MemoryEnabled"})C<ToggleSwitch>(name).IsOn=false;
                 C<NumberBox>("BudgetMaximum").Value=double.NaN;C<ComboBox>("BudgetPeriod").SelectedIndex=-1;
                 C<StackPanel>("DeviceLogin").Visibility=Visibility.Collapsed;
-                foreach(string name in new[]{"StopResearch","RevokeResearch","CancelRequest","AddAccount","DisconnectAccount"})C<Button>(name).Visibility=Visibility.Collapsed;
+                foreach(string name in new[]{"CancelRequest","AddAccount","DisconnectAccount"})C<Button>(name).Visibility=Visibility.Collapsed;
                 C<Button>("ConnectChatGPT").Visibility=Visibility.Visible;SetConnectionBadge("Unavailable");
                 C<InfoBar>("Notice").IsOpen=false;C<InfoBar>("Notice").Message="";
                 ShowSettings(false);C<ScrollViewer>("SettingsView").ChangeView(null,0,null);RenderMessages();
@@ -214,32 +218,76 @@ public sealed partial class MainWindow:Window
         string model=(C<ComboBox>("Models").SelectedItem as ComboBoxItem)?.Tag as string??"";
         var c=Need();long epoch=accountEpoch,revision=chat.Revision;chat.Messages.Add(new("user",content));ChatRequest payload;
         try{payload=chat.CreateRequest(model);}catch{chat.Messages.RemoveAt(chat.Messages.Count-1);throw;}
-        request=CancellationTokenSource.CreateLinkedTokenSource(accountLifetime.Token);SetBusy();
+        var researchToggle = C<CheckBox>("ResearchToggle");
+        bool browse = researchToggle.IsChecked == true;
+        researchToggle.IsChecked = false;
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(accountLifetime.Token);
+        request = operation;
+        var turn = browse
+            ? new SearchTurn(c, epoch, revision, operation, new ResearchSearch(c, payload)) : null;
+        searchTurn = turn;
+        bool submitted = false;
+        Task watcher = Task.CompletedTask;
+        using var polling = CancellationTokenSource.CreateLinkedTokenSource(operation.Token);
+        SetBusy();
         try
         {
-            if(C<CheckBox>("ResearchToggle").IsChecked==true)
+            if (turn is not null)
             {
-                var capabilities=await c.GetAsync("/api/research",request.Token);if(!IsCurrentSession(c,epoch))return;
-                var created=await c.PostAsync("/api/research/tasks",payload,request.Token);if(!IsCurrentSession(c,epoch))return;
-                researchTask=created["task"].Text("id");if(researchTask==""||created["task"].Text("scope")!="public_web"||created["task"].Text("status")!="pending")throw new AgentException("Research consent could not be prepared.");
-                var choice=await AskAsync("Allow Web Research for this task?",Text(capabilities.Text("message")+"\n\nOnly this exact task is approved. No private resources, files, signed-in sites or publishing.\n\n"+content),"Allow research","Answer without browsing");
-                if(!IsCurrentSession(c,epoch))return;
-                if(choice==ContentDialogResult.Primary){var approved=await c.PostAsync("/api/research/tasks/"+Wire.Segment(researchTask)+"/approve",new{},request.Token);if(approved["task"].Text("status")!="approved")throw new AgentException("Research approval was not confirmed.");payload=payload.WithResearch(researchTask);C<Button>("StopResearch").Visibility=C<Button>("RevokeResearch").Visibility=Visibility.Visible;}
-                else{await c.PostAsync("/api/research/tasks/"+Wire.Segment(researchTask)+"/revoke",new{},request.Token);researchTask="";if(choice!=ContentDialogResult.Secondary){chat.Messages.RemoveAt(chat.Messages.Count-1);return;}}
+                await turn.Protocol.PrepareAsync(operation.Token);
+                if (!OwnsSearchTurn(turn)) return;
+                turn.Prepared = true;
+                if (turn.CancelBeforeStart) { await CancelTurnAsync(); return; }
             }
             C<TextBox>("Composer").Text="";RenderMessages();
-            var reply=await c.PostAsync("/api/chat",payload,request.Token);if(!IsCurrentSession(c,epoch)||!chat.AcceptReply(revision,reply))return;RenderMessages();
+            submitted = true;
+            var response = turn is null ? c.PostAsync("/api/chat",payload,operation.Token) : turn.Protocol.ChatAsync(operation.Token);
+            if (turn is not null) watcher = WatchSearchAsync(turn, response, polling.Token);
+            var reply = await response;
+            if (turn is not null)
+            {
+                turn.Finishing = true;
+                RenderSearchControls();
+                await turn.StopWork;
+                if (turn.Cancelled) return;
+            }
+            if(!IsCurrentSession(c,epoch)||!chat.AcceptReply(revision,reply))return;RenderMessages();
             if(C<StackPanel>("Messages").Children.LastOrDefault() is Border b&&b.Child is StackPanel s&&reply.Text("run_id")!="")AddInspector(s,reply.Text("run_id"));
             await RefreshHistoryAsync();
         }
-        catch{if(IsCurrentSession(c,epoch))Notify("The message was not confirmed. Check saved history before resending; no automatic retry was sent.");throw;}
-        finally{request.Dispose();request=null;researchTask="";C<Button>("StopResearch").Visibility=C<Button>("RevokeResearch").Visibility=Visibility.Collapsed;SetBusy();}
-    }
-    private async Task EndResearchAsync(string action)
-    {
-        if(researchTask=="")return;var c=Need();long epoch=accountEpoch;string id=researchTask;
-        var result=await c.PostAsync("/api/research/tasks/"+Wire.Segment(id)+"/"+action,new{},accountLifetime.Token);if(!IsCurrentSession(c,epoch)||id!=researchTask)return;
-        if(result["task"].Text("status")!=(action=="revoke"?"revoked":"cancelled"))throw new AgentException("The server did not confirm the research control. Retry.");request?.Cancel();Notify(action=="revoke"?"Research permission revoked.":"Research stopped.",false);
+        catch (SessionExpiredException) { throw; }
+        catch
+        {
+            if (turn is not null)
+            {
+                turn.Finishing = true;
+                RenderSearchControls();
+                await turn.StopWork;
+                if (turn.Cancelled || (turn.CancelBeforeStart && !submitted)) return;
+            }
+            if(IsCurrentSession(c,epoch)&&submitted)Notify("The message was not confirmed. Check saved history before resending; no automatic retry was sent.");
+            throw;
+        }
+        finally
+        {
+            polling.Cancel();
+            if (turn is not null)
+            {
+                turn.Finishing = true;
+                await Task.WhenAll(watcher, turn.AllowWork, turn.StopWork);
+                if (OwnsSearchTurn(turn))
+                {
+                    if (!submitted || turn.Cancelled)
+                    {
+                        chat.Messages.RemoveAt(chat.Messages.Count - 1);
+                        if (submitted) { C<TextBox>("Composer").Text = content; RenderMessages(); }
+                    }
+                    ClearSearchConsent();
+                }
+            }
+            if (request == operation) request = null;
+            if (!closed) SetBusy();
+        }
     }
     private async Task<ContentDialogResult> AskAsync(string title,UIElement content,string primary="",string secondary="")
     {

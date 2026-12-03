@@ -68,10 +68,10 @@ const providerProfiles = [
 const calls = [];
 let researchSequence = 0;
 const researchTasks = new Map();
-let approveFailure = false, stopFailure = false, taskDelay = 0, stopDelay = 0, searchAvailable = true;
-let finishChatBeforeControl = false, finishBlockedChat = null;
-let approvalDelay = 0;
-let approvalAckDelay = 0;
+let stopFailure = false, stopDelay = 0, searchAvailable = true;
+let holdApproval = null, dropApproval = false, holdStop = null, holdPoll = null, holdChat = null;
+let grants = [], revokeAckLost = false;
+const query = '<img src=x onerror=window.unsafeResearch=true> exact model query';
 
 let usageAvailable = true, usageDelay = 0, usageMutationDelay = 0, usageRefreshFailure = false, usageStatusFailure = false, usageConnectFailureOnce = false;
 const usageRecords = new Map();
@@ -175,30 +175,49 @@ const server = createServer(async (req, res) => {
     }
     usageRecords.set(id,record); json(200,record); return;
   }
-  if (url.pathname === '/api/research') { json(200, {available:true,search_available:searchAvailable,search_provider:'Fixture Search',scope:'public_web'}); return; }
-  if (url.pathname === '/api/research/tasks') {
+  if (url.pathname === '/api/research/permissions' && req.method === 'GET') { json(200,{grants}); return; }
+  if (url.pathname === '/api/research/permissions/revoke' && req.method === 'POST') {
     let text=''; for await (const chunk of req) text+=chunk; call.payload=JSON.parse(text);
-    const task={id:'task-'+(++researchSequence),status:'pending',expires_at:new Date(Date.now()+60000).toISOString(),search_provider:'Fixture Search',search_available:searchAvailable,scope:'public_web'};
-    researchTasks.set(task.id, task); await new Promise(r=>setTimeout(r,taskDelay)); json(200,{task}); return;
+    grants=grants.filter(grant=>grant.id!==call.payload.id);
+    if (revokeAckLost) { revokeAckLost=false; res.writeHead(200,{'Content-Type':'application/json'}); res.end('{'); return; }
+    json(200,{grants}); return;
+  }
+  if (url.pathname === '/api/research/tasks' && req.method === 'POST') {
+    let text=''; for await (const chunk of req) text+=chunk; call.payload=JSON.parse(text);
+    if (url.search!=='?mode=search') { json(400,{error:'Expected search mode.'}); return; }
+    if (!searchAvailable) { json(409,{error:'Configure Brave Search in Settings before using web search.'}); return; }
+    const task={id:'task-'+(++researchSequence),status:'approved',search_available:true,scope:'public_web_search'};
+    researchTasks.set(task.id,{task,release:null}); json(201,{task}); return;
   }
   if (url.pathname.startsWith('/api/research/tasks/')) {
     const [,id,action] = url.pathname.match(/tasks\/([^/]+)(?:\/(.*))?$/);
-    const task=researchTasks.get(id);
-    if (action === 'approve' && approveFailure) { json(409,{error:'Approval expired. Please retry.'}); return; }
-    if (action === 'approve') {
-      await new Promise(resolve => setTimeout(resolve, approvalDelay));
-      if (task.status !== 'pending') { json(409,{error:'Task permission is no longer pending.'}); return; }
+    const record=researchTasks.get(id);
+    if (!record) { json(404,{error:'Task not found.'}); return; }
+    const {task}=record;
+    if (!action && req.method==='GET') {
+      const snapshot=structuredClone(task);
+      if (holdPoll && !holdPoll.release) await new Promise(resolve=>{ holdPoll.release=resolve; });
+      json(200,{task:snapshot}); return;
     }
-    if (['stop','revoke'].includes(action) && finishBlockedChat) {
-      task.status = action === 'stop' ? 'cancelled' : 'revoked';
-      finishBlockedChat(); finishBlockedChat = null;
+    let text=''; for await (const chunk of req) text+=chunk; call.payload=JSON.parse(text);
+    if (action==='search') {
+      if (holdApproval) await new Promise(resolve=>{ holdApproval.release=resolve; });
+      if (task.status!=='running' || call.payload.id!==task.pending_search?.id) { json(409,{error:'Search is no longer pending.'}); return; }
+      if (call.payload.scope==='always') grants.unshift({id:'all-grant',scope:'always'});
+      if (call.payload.scope==='session') grants=[{id:'session-grant',scope:'session',conversation_id:'created',title:'<img src=x> Saved conversation'}];
+      delete task.pending_search;
+      record.release();
+      if (dropApproval) { dropApproval=false; res.writeHead(200,{'Content-Type':'application/json'}); res.end('{'); return; }
+      json(200,{task}); return;
     }
-    if (['stop','revoke'].includes(action)) await new Promise(r=>setTimeout(r,stopDelay));
-    if (['stop','revoke'].includes(action) && stopFailure) { json(503,{error:'Fixture stop unavailable. Try again.'}); return; }
-    if (action) task.status={approve:'approved',stop:'cancelled',revoke:'revoked'}[action];
-    // Commit approval before delaying its acknowledgment: abort is not rollback.
-    if (action === 'approve') await new Promise(resolve => setTimeout(resolve, approvalAckDelay));
-    json(200,{task}); return;
+    if (action==='stop') {
+      if (stopFailure) { json(503,{error:'Fixture stop unavailable.'}); return; }
+      task.status='cancelled'; delete task.pending_search;
+      record.release();
+      if (holdStop) await new Promise(resolve=>{ holdStop.release=resolve; });
+      await new Promise(r=>setTimeout(r,stopDelay)); json(200,{task}); return;
+    }
+    json(404,{error:'Unexpected research write: '+action}); return;
   }
   if (url.pathname === '/api/models') {
     await new Promise(resolve => setTimeout(resolve, modelsDelay));
@@ -221,23 +240,31 @@ const server = createServer(async (req, res) => {
     const payload = JSON.parse(text);
     call.payload = payload;
     if (payload.run_id) runs.set(payload.run_id, fixtureRun(payload.run_id, 'running', payload.messages));
-    if (payload.research_task_id && finishChatBeforeControl) {
-      await new Promise(resolve => { finishBlockedChat = () => { json(409,{error:'Research was stopped or its time limit expired.'}); resolve(); }; });
-      return;
+    if (payload.research_task_id) {
+      const record=researchTasks.get(payload.research_task_id);
+      if (record.task.status!=='approved') { json(409,{error:'Task not approved.'}); return; }
+      record.task.status='running';
+      if (!payload.messages.at(-1).content.includes('no tool')) {
+        record.task.pending_search={id:record.task.id+'-query',query};
+        await new Promise(resolve=>{ record.release=resolve; });
+      }
+      if (record.task.status==='cancelled') { json(409,{error:'Research was stopped.'}); return; }
+      if (holdChat) await new Promise(resolve=>{ holdChat.release=resolve; });
+      record.task.status='completed';
     }
     await new Promise(resolve => setTimeout(resolve, chatDelay));
     if (payload.run_id) {
       const run = fixtureRun(payload.run_id, chatFailure ? 'failed' : 'completed', payload.messages);
       if (payload.research_task_id) {
-        run.research = {task_id:payload.research_task_id,scope:'public_web',consent_basis:'explicit_task_approval',history_policy:'final_user_message_only'};
-        run.context.tools = [{type:'function',function:{name:'web_search'}},{type:'function',function:{name:'web_fetch'}}];
+        run.research = {task_id:payload.research_task_id,scope:'public_web_search',consent_basis:'search_permission_required',history_policy:'final_user_message_only'};
+        run.context.tools = [{type:'function',function:{name:'web_search'}}];
         run.model_calls = [
           {index:1,provider:'fixture',model:'test-one',state:'completed',request:{messages:[{role:'user',content:'initial research input'}]},response:{tool_calls:[{Name:'web_search',Arguments:'{"query":"fixture source"}'}]}},
           {index:2,provider:'fixture',model:'test-one',state:'completed',request:{messages:[{role:'tool',content:'retrieved fixture evidence'}]},response:{text:'fixture synthesis'}},
         ];
-        run.tool_calls = [{id:'search-1',name:'web_search',state:'completed',consent_basis:'explicit_task_approval',arguments:'{"query":"fixture source"}',result:'<script>window.unsafeResearch=true</script> retrieved fixture evidence',truncated:true}];
+        run.tool_calls = [{id:'search-1',name:'web_search',state:'completed',consent_basis:'search_'+calls.findLast(c=>c.path==='/api/research/tasks/'+payload.research_task_id+'/search')?.payload?.scope,arguments:'{"query":"fixture source"}',result:'<script>window.unsafeResearch=true</script> retrieved fixture evidence',truncated:true}];
         run.capture_omitted_fields = 1;
-        run.events.push({name:'consent',detail:'Explicit task approval',at:run.started_at,state:'completed'});
+        run.events.push({name:'consent',detail:'Search permission required',at:run.started_at,state:'completed'});
       }
       runs.set(payload.run_id, run);
     }
@@ -333,207 +360,145 @@ try {
   await expectEventually("!document.querySelector('#chat-app').hidden && !document.querySelector('#model-select').disabled", 'Workspace missing');
   ok(await js("!!document.querySelector('#research-toggle') && !document.querySelector('#research-toggle').checked"), 'Research is an explicit per-task opt-in, off by default');
   ok(!calls.some(c=>c.path.startsWith('/api/research')), 'Normal chat initialization creates no research tasks or approval requests');
-  const prompt='<img src=x onerror=window.unsafeResearch=true> Find public sources';
-  await js(`document.querySelector('#research-toggle').checked=true;document.querySelector('#message-input').value=${JSON.stringify(prompt)};document.querySelector('#chat-form').requestSubmit()`);
-  await expectEventually("!document.querySelector('#research-consent').hidden", 'Inline task consent missing');
-  await expectEventually("!document.querySelector('#research-approve').disabled", 'Task preparation missing');
-  ok(calls.filter(c=>c.path==='/api/chat').length===0, 'No model request before explicit approval');
-  ok(await js("document.querySelector('#research-toggle').disabled && document.querySelector('#model-select').disabled && document.querySelector('#settings-button').disabled"), 'Consent locks task identity and navigation while leaving Cancel usable');
-  await click('#settings-button');
-  ok(!(await visible('#settings-panel')) && await visible('#research-cancel'), 'Pending consent cannot disappear into Settings');
-  ok(await js("document.querySelector('#research-consent').textContent.includes('Fixture Search') && !document.querySelector('#research-consent img') && !window.unsafeResearch"), 'Consent uses actual provider and escaped task preview');
-  const prepared=structuredClone(calls.find(c=>c.path==='/api/research/tasks').payload);
+  const send = content => js(`document.querySelector('#research-toggle').checked=true;document.querySelector('#message-input').value=${JSON.stringify(content)};document.querySelector('#chat-form').requestSubmit()`);
+  const pendingSearch = () => expectEventually("!document.querySelector('#research-consent').hidden && !document.querySelector('#research-approve').disabled", 'Inline search consent missing');
+  const done = () => expectEventually("!document.querySelector('#send-button').disabled", 'Response did not settle');
+  const key = async (key, code=key, extra={}) => {
+    await cdp('Input.dispatchKeyEvent',{type:'keyDown',key,code,...extra});
+    await cdp('Input.dispatchKeyEvent',{type:'keyUp',key,code});
+  };
+  const searchWrites = () => calls.filter(c=>c.method==='POST' && c.path.endsWith('/search'));
+  const chatCalls = () => calls.filter(c=>c.path==='/api/chat');
+  await send('Find a public source; this is not the model query');
+  await pendingSearch();
+  assert.equal(await js("document.querySelector('#research-consent-title').textContent"), 'Search the public web?', 'The pending model query, not the whole task, needs approval');
+  assert.equal(await js("document.querySelector('#research-consent dt').textContent"), 'Query to send to Brave Search');
+  assert.equal(await js("document.querySelector('#research-query').textContent"), query);
+  ok(await js("!!document.querySelector('#messages .assistant #research-consent') && !document.querySelector('#research-consent img')"), 'Consent shows the exact inert model query inline in the assistant turn');
+  ok(chatCalls().length===1 && searchWrites().length===0, 'The model starts before explicit Brave approval; no search does');
+  const prepared=calls.find(c=>c.path==='/api/research/tasks');
+  assert.equal(prepared.query,'?mode=search');
+  assert.deepEqual(chatCalls()[0].payload,{...prepared.payload,research_task_id:'task-1'});
+  ok(await js("document.querySelector('#research-toggle').disabled && document.querySelector('#model-select').disabled && document.querySelector('#settings-button').disabled"), 'Pending consent locks response identity and navigation');
   for (const [width,height] of [[1280,850],[390,640],[320,640]]) {
     await viewport(width,height);
-    await js("document.querySelector('#research-consent').scrollTop=0");
-    ok(await js("document.documentElement.scrollWidth<=innerWidth && document.documentElement.scrollHeight<=innerHeight && document.querySelector('#research-consent').scrollWidth<=document.querySelector('#research-consent').clientWidth && document.querySelector('#research-consent').getBoundingClientRect().top>=0"), `Consent fits the viewport at ${width}px`);
-    ok(await js("document.querySelector('#chat-form').hidden || document.querySelector('#chat-form').getBoundingClientRect().bottom<=innerHeight"), `Pending composer is not clipped at ${width}px`);
-    await js("document.querySelector('#research-cancel').focus()");
-    await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab'});
-    await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab'});
-    ok(await js("document.activeElement.getClientRects().length>0 && !document.activeElement.disabled"), `Consent retains a real keyboard path at ${width}px`);
-    if(width<600) {
-      ok(await js("document.querySelector('#research-approve').getBoundingClientRect().height>=44"), 'Mobile consent actions have 44px touch targets');
-      await js("document.querySelector('#research-consent').scrollTop=0");
-      ok(await js("['research-approve','research-decline','research-cancel'].every(id=>document.getElementById(id).getBoundingClientRect().bottom<=document.querySelector('#research-consent').getBoundingClientRect().bottom)"), 'All mobile consent choices remain visible without scrolling the disclosure');
-    }
-    await js("document.querySelector('#research-consent').scrollTop=0");
+    await js("document.querySelector('#research-consent').scrollIntoView({block:'nearest'})");
+    ok(await js("document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll('#research-approve,#research-scope-toggle,#research-cancel')].every(b=>{const r=b.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth && r.height>=44 && r.bottom<=innerHeight})"), `Consent and 44px hit targets fit at ${width}px`);
     await screenshot('agent-research-consent-'+width);
   }
-  await viewport(1280,850);
-  await js("document.querySelector('#research-approve').focus()");
-  await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r',unmodifiedText:'\r'});
-  await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
-  await expectEventually("!document.querySelector('#send-button').disabled", 'Approved task did not complete');
-  const chat=calls.find(c=>c.path==='/api/chat').payload;
-  assert.deepEqual(chat,{...prepared,research_task_id:'task-1'});
-  ok(await js("document.querySelector('#research-consent').hidden && document.querySelector('#research-scope').hidden && !document.querySelector('#research-toggle').checked"), 'Completed research releases controls and resets opt-in');
+  await js("document.querySelector('#research-scope-toggle').focus()");
+  await key('ArrowDown');
+  assert.equal(await js("document.activeElement.dataset.scope"),'once');
+  assert.equal(await js("[...document.querySelectorAll('#research-scope-options button')].every(button=>{const r=button.getBoundingClientRect();return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})"),true,'Open scope options remain clickable inside the narrow transcript scroll pane');
+  await screenshot('agent-research-scope-320');
+  await key('End'); assert.equal(await js("document.activeElement.dataset.scope"),'always');
+  await key('ArrowDown'); assert.equal(await js("document.activeElement.dataset.scope"),'once');
+  await key('ArrowUp'); assert.equal(await js("document.activeElement.dataset.scope"),'always');
+  await key('Home'); assert.equal(await js("document.activeElement.dataset.scope"),'once');
+  await key('Escape'); assert.equal(await js("document.activeElement.id"),'research-scope-toggle');
+  assert.equal(await visible('#research-scope-options'),false);
+  await key('ArrowDown');
+  await js("document.querySelector('#research-cancel').focus()");
+  assert.equal(await visible('#research-scope-options'),false,'Focus leaving the split dismisses the picker');
+  await click('#research-scope-toggle');
+  await js("document.querySelector('#research-cancel').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))");
+  assert.equal(await visible('#research-scope-options'),false,'Outside pointer dismisses the picker without cancelling');
+  await click('#research-scope-toggle');
+  await key('ArrowDown');
+  await key('Enter','Enter',{windowsVirtualKeyCode:13,text:'\r',unmodifiedText:'\r'});
+  assert.equal(await js("document.activeElement.id"),'research-approve');
+  assert.equal(await js("document.querySelector('#research-approve').textContent"),'Allow session');
+  assert.equal(searchWrites().length,0,'Scope selection itself must never approve');
+  holdPoll={}; holdChat={};
+  await until(()=>holdPoll.release,'A pre-approval poll did not capture the pending query');
+  await key('Enter','Enter',{windowsVirtualKeyCode:13,text:'\r',unmodifiedText:'\r'});
+  await expectEventually("document.querySelector('#research-consent').hidden",'Approval did not close the card');
+  assert.equal(await visible('#research-stop'),true,'Active Stop remains accessible while the model continues');
+  await js("window.reopenedConsent=false;window.consentObserver=new MutationObserver(()=>{if (!document.querySelector('#research-consent').hidden) window.reopenedConsent=true});window.consentObserver.observe(document.querySelector('#research-consent'),{attributes:true,attributeFilter:['hidden']})");
+  const taskReads = () => calls.filter(c=>c.method==='GET' && c.path==='/api/research/tasks/task-1').length;
+  const beforeReleasedPoll=taskReads();
+  holdPoll.release();
+  await until(()=>taskReads()>beforeReleasedPoll,'Poll did not advance after stale snapshot');
+  assert.equal(await js('window.reopenedConsent'),false,'Pre-approval GET must never reopen an approved query');
+  await js('window.consentObserver.disconnect()');
+  holdPoll=null;
+  holdChat.release(); holdChat=null;
+  await done();
+  assert.deepEqual(searchWrites().map(c=>c.payload),[{id:'task-1-query',scope:'session'}]);
+  ok(await js("!document.querySelector('#messages').textContent.includes('Allowed ·') && !document.querySelector('#research-toggle').checked"), 'Completion has no routine approval receipt and resets opt-in');
   await js("Array.from(document.querySelectorAll('.inspect-run')).at(-1).click()");
   await expectEventually("document.querySelector('#run-state').textContent==='Completed'", 'Research inspector missing');
   await click('#run-tab-context');
-  ok(await js("document.querySelector('#run-context-values').textContent.includes('web_search') && !document.querySelector('#run-context-values').textContent.includes('[object Object]')"), 'Research inspector names actual structured tools');
+  ok(await js("document.querySelector('#run-context-values').textContent.includes('web_search') && !document.querySelector('#run-context-values').textContent.includes('[object Object]')"), 'Research inspector names structured tools');
   ok(await visible('#run-truncation'), 'Research capture omissions are disclosed outside the Model call tab');
   await click('#run-tab-model');
-  ok(await js("document.querySelector('#run-view-model').textContent.includes('explicit_task_approval') && document.querySelector('#run-request pre').textContent.includes('initial research input') && document.querySelector('#run-request pre').textContent.includes('retrieved fixture evidence') && document.querySelector('#run-response pre').textContent.includes('fixture synthesis') && document.querySelector('#run-response pre').textContent.includes('web_search')"), 'Research inspector exposes consent, every model call, and tool results');
-  ok(await js("!window.unsafeResearch && !document.querySelector('#run-view-model script')"), 'Research tool payloads remain inert text');
+  ok(await js("document.querySelector('#run-request pre').textContent.includes('initial research input') && document.querySelector('#run-request pre').textContent.includes('retrieved fixture evidence') && document.querySelector('#run-response pre').textContent.includes('fixture synthesis') && document.querySelector('#run-request pre').textContent.includes('search_session') && document.querySelector('#run-response pre').textContent.includes('web_search')"), 'Inspector exposes every model call and tool results');
+  ok(await js("!window.unsafeResearch && !document.querySelector('#run-view-model script')"), 'Inspector payload stays inert text');
   await click('#run-close');
-  chatDelay=5000;
-  await js("document.querySelector('#research-toggle').checked=true;document.querySelector('#message-input').value='Find another public source';document.querySelector('#chat-form').requestSubmit()");
-  await expectEventually("!document.querySelector('#research-approve').disabled && !document.querySelector('#research-consent').hidden", 'Second consent missing');
-  await click('#research-approve');
-  await expectEventually("!document.querySelector('#research-scope').hidden && document.querySelector('#research-scope').dataset.taskId==='task-2'", 'Running task permission controls missing');
-  ok(await js("document.querySelector('#research-scope').textContent.includes('Public web only') && !document.querySelector('#research-stop').disabled"), 'Active research has a visible scope and usable Stop');
-  for (const [width,height] of [[1280,850],[390,640],[320,640]]) {
-    await viewport(width,height);
-    ok(await js("document.documentElement.scrollWidth<=innerWidth && document.documentElement.scrollHeight<=innerHeight && document.querySelector('#research-scope').scrollWidth<=document.querySelector('#research-scope').clientWidth && document.querySelector('#research-stop').getBoundingClientRect().bottom<=innerHeight"), `Live permission controls fit ${width}px`);
-    await screenshot('agent-research-running-'+width);
-  }
-  await viewport(1280,850);
+
+  await send('Cancel this response while its query is pending');
+  await pendingSearch();
+  assert.equal(await js("document.querySelector('#research-approve').textContent"),'Allow once','Each new pending query defaults to once');
   stopFailure=true;
-  await click('#research-stop');
-  await expectEventually("document.querySelector('#research-scope').textContent.includes('Fixture stop unavailable')", 'Stop failure missing');
-  ok(await js("!document.querySelector('#research-stop').disabled && !document.querySelector('#send-button').disabled===false"), 'Rejected Stop stays actionable and leaves execution locked');
-  stopFailure=false;
-  await click('#research-permissions');
-  ok(await visible('#research-permission-details'), 'Permissions reveals task scope and prior-request warning');
-  await click('#research-revoke');
-  await expectEventually("!document.querySelector('#send-button').disabled && document.querySelector('#research-scope').hidden", 'Revoke did not release running request');
-  ok(calls.some(c=>c.path==='/api/research/tasks/task-2/revoke') && await js("document.querySelector('#notice').textContent.toLowerCase().includes('revoked')"), 'Revoked notice follows server acknowledgment');
-  chatDelay=0;
-  const beforeDecline=calls.filter(c=>c.path==='/api/chat').length;
-  await js("document.querySelector('#research-toggle').checked=true;document.querySelector('#message-input').value='Answer this without external requests';document.querySelector('#chat-form').requestSubmit()");
-  await expectEventually("!document.querySelector('#research-consent').hidden && !document.querySelector('#research-approve').disabled", 'Decline consent missing');
-  const declinedRequest=structuredClone(calls.filter(c=>c.path==='/api/research/tasks').at(-1).payload);
-  await click('#research-decline');
-  await expectEventually("!document.querySelector('#send-button').disabled", 'Declined answer missing');
-  assert.deepEqual(calls.filter(c=>c.path==='/api/chat').at(-1).payload,declinedRequest);
-  ok(calls.filter(c=>c.path==='/api/chat').length===beforeDecline+1 && !calls.some(c=>c.path==='/api/research/tasks/task-3/approve'), 'Decline sends exactly one normal chat with the frozen payload and zero research authorization');
-  const beforeCancel=calls.filter(c=>c.path==='/api/chat').length;
-  taskDelay=300;
-  await js("document.querySelector('#research-toggle').checked=true;document.querySelector('#message-input').value='Retain this cancelled draft';document.querySelector('#chat-form').requestSubmit()");
-  await expectEventually("!document.querySelector('#research-consent').hidden", 'Cancel consent missing');
   await click('#research-cancel');
-  await new Promise(r=>setTimeout(r,400));
-  ok(calls.filter(c=>c.path==='/api/chat').length===beforeCancel && await js("document.querySelector('#message-input').value==='Retain this cancelled draft' && !document.querySelector('#send-button').disabled && !document.querySelector('#research-toggle').checked"), 'Cancel during task preparation restores draft and never sends a model request');
-  taskDelay=0;
-  approveFailure=true;
-  await js("document.querySelector('#research-toggle').checked=true;document.querySelector('#chat-form').requestSubmit()");
-  await expectEventually("!document.querySelector('#research-approve').disabled", 'Expired consent preparation missing');
-  await click('#research-approve');
-  await expectEventually("document.querySelector('#research-feedback').textContent.includes('expired')", 'Expired approval error missing');
-  const expiredTaskCount=researchSequence;
-  await new Promise(r=>setTimeout(r,150));
-  ok(researchSequence===expiredTaskCount && calls.filter(c=>c.path==='/api/chat').length===beforeCancel && await visible('#research-retry'), 'Expired approval offers explicit retry without automatic reapproval or a duplicate prompt');
-  ok(await js("document.activeElement.id==='research-retry'"), 'Failed approval moves keyboard focus to explicit retry');
-  approveFailure=false;
-  await click('#research-retry');
-  await expectEventually("!document.querySelector('#research-approve').disabled", 'Explicit retry missing');
+  await expectEventually("document.querySelector('#research-feedback').textContent.includes('Fixture stop unavailable')", 'Stop failure missing');
+  assert.equal(await visible('#research-consent'),true);
+  assert.equal(searchWrites().length,1);
+  stopFailure=false; holdStop={};
   await click('#research-cancel');
-  await expectEventually("!document.querySelector('#send-button').disabled", 'Retry cancellation missing');
-  await js("document.querySelector('#research-toggle').checked=true");
-  await click('#new-chat');
-  ok(await js("!document.querySelector('#research-toggle').checked"), 'New conversation never inherits an unsubmitted research opt-in');
-  await js("document.querySelector('#research-toggle').checked=true");
-  await session('A quieter week');
-  await expectEventually("document.querySelector('#conversation-title').textContent==='A quieter week' && !document.querySelector('#send-button').disabled", 'Switch conversation failed');
-  ok(await js("!document.querySelector('#research-toggle').checked"), 'Selecting a saved conversation resets the research opt-in');
-  // Use a held chat response to verify Stop acknowledgment precedes local abort.
-  chatDelay=5000;
-  finishChatBeforeControl=true;
-  await js("document.querySelector('#research-toggle').checked=true;document.querySelector('#message-input').value='Stop this public research task';document.querySelector('#chat-form').requestSubmit()");
-  await expectEventually("!document.querySelector('#research-consent').hidden && !document.querySelector('#research-approve').disabled", 'Stop consent missing');
+  await until(() => holdStop.release,'Stop did not reach the server');
+  assert.equal(await js("document.querySelector('#send-button').disabled && !document.querySelector('#notice').textContent.includes('Response canceled')"),true,'Stop cannot claim cancellation before acknowledgment even if chat finishes first');
+  holdStop.release(); holdStop=null;
+  await done();
+  assert.equal(searchWrites().length,1);
+  assert.deepEqual(calls.filter(c=>c.path==='/api/research/tasks/task-2/stop').map(c=>c.payload),[{},{}]);
+  assert.equal(await js("document.querySelector('#messages').textContent.includes('Response canceled')"),true);
+
+  holdApproval={};
+  await send('Race an approval against Stop'); await pendingSearch();
   await click('#research-approve');
-  await expectEventually("!document.querySelector('#research-scope').hidden", 'Stop running controls missing');
-  stopDelay=300;
-  await click('#research-stop');
-  ok(await js("document.querySelector('#send-button').disabled && !document.querySelector('#research-scope').hidden && !document.querySelector('#notice').textContent.includes('Research stopped')"), 'Stop waits for server acknowledgment before local abort or a stopped claim');
-  await expectEventually("!document.querySelector('#send-button').disabled && document.querySelector('#research-scope').hidden", 'Stop acknowledgment did not close execution controls');
-  ok(await js("document.querySelector('#notice').textContent.includes('Research stopped')"), 'Successful server Stop produces a truthful stopped state');
-  finishChatBeforeControl=false;
-  chatDelay=0;
+  await until(()=>holdApproval.release,'Approval did not reach the server');
+  await click('#research-cancel'); await done();
+  holdApproval.release(); holdApproval=null;
+  await send('Recover a lost search acknowledgment'); await pendingSearch();
+  dropApproval=true; holdChat={};
+  await click('#research-approve');
+  await until(()=>holdChat.release,'Fixture did not commit approval before losing the acknowledgment');
+  await expectEventually("document.querySelector('#research-consent').hidden && document.querySelector('#send-button').disabled", 'Task readback did not reconcile a lost approval reply while the model continued');
+  holdChat.release(); holdChat=null;
+  await done();
+  assert.equal(searchWrites().length,3,'A lost approval acknowledgment never triggers a second approval POST');
+  assert.deepEqual(searchWrites().at(-1).payload,{id:'task-4-query',scope:'once'});
+  assert.equal(await visible('#research-consent'),false,'Completed chat wins over a stale or lost approval reply');
+  assert.equal(calls.some(c=>c.path.endsWith('/approve') || c.path.endsWith('/revoke') && c.path.includes('/tasks/')),false);
+
+  await send('Model answers without a no tool call'); await done();
+  assert.equal(searchWrites().length,3,'A model answer that needs no search does not prompt');
+  const beforeUnavailable=chatCalls().length;
   searchAvailable=false;
-  await js("document.querySelector('#research-toggle').checked=true;document.querySelector('#message-input').value='Read this public page only';document.querySelector('#chat-form').requestSubmit()");
-  await expectEventually("!document.querySelector('#research-consent').hidden && !document.querySelector('#research-approve').disabled", 'Retrieval-only consent missing');
-  ok(await js("document.querySelector('#research-provider').textContent.includes('retrieval only') && document.querySelector('#research-provider').textContent.includes('not configured') && !document.querySelector('#research-provider').textContent.includes('Fixture Search') && document.querySelector('#research-prompt').textContent==='Read this public page only' && !document.querySelector('#research-prompt').textContent.includes('Plan a quiet week')"), 'Retrieval-only configuration never promises global search, and preview excludes earlier chat');
-  await js("document.querySelector('#research-cancel').focus()");
-  await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
-  await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape'});
-  await expectEventually("document.querySelector('#research-consent').hidden && !document.querySelector('#send-button').disabled", 'Keyboard Escape did not cancel consent');
-  chatDelay = 5000; stopDelay = 500;
-  await js("document.querySelector('#research-toggle').checked=true;document.querySelector('#message-input').value='Allow a timed-out stop to be retried';document.querySelector('#chat-form').requestSubmit()");
-  await expectEventually("!document.querySelector('#research-consent').hidden && !document.querySelector('#research-approve').disabled", 'Timeout task preparation missing');
-  await click('#research-approve');
-  await expectEventually("!document.querySelector('#research-scope').hidden", 'Timeout task controls missing');
-  await js("window.researchOriginalTimer=window.setTimeout;window.setTimeout=function(fn,ms,...args){return window.researchOriginalTimer(fn,ms===10000?40:ms,...args)}");
-  await click('#research-stop');
-  await until(() => js("document.querySelector('#research-control-feedback').textContent.toLowerCase().includes('timed out') && !document.querySelector('#research-stop').disabled"), 'Unacknowledged Stop must time out and offer a retry', 1500);
-  ok(await js("document.querySelector('#send-button').disabled && !document.querySelector('#notice').textContent.includes('Research stopped')"), 'A timed-out Stop never claims cancellation or discards the active task');
-  await js("window.setTimeout=window.researchOriginalTimer;delete window.researchOriginalTimer");
-  await click('#research-stop');
-  await expectEventually("!document.querySelector('#send-button').disabled", 'Stop retry did not complete');
-  chatDelay = 0; stopDelay = 0;
-  const beforeRacedCancel = calls.filter(call => call.path === '/api/chat').length;
-  approvalDelay = 300;
-  await js("document.querySelector('#research-toggle').checked=true;document.querySelector('#message-input').value='Cancel while approval is in flight';document.querySelector('#chat-form').requestSubmit()");
-  await expectEventually("!document.querySelector('#research-consent').hidden && !document.querySelector('#research-approve').disabled", 'Concurrent approval task missing');
-  const racedTaskID = 'task-' + researchSequence;
-  await click('#research-approve');
-  await click('#research-cancel');
-  await expectEventually("document.querySelector('#research-consent').hidden && !document.querySelector('#send-button').disabled", 'Concurrent cancellation did not finish');
-  await new Promise(resolve => setTimeout(resolve, 400));
-  ok(researchTasks.get(racedTaskID).status === 'revoked' && calls.filter(call => call.path === '/api/chat').length === beforeRacedCancel, 'Cancel during in-flight approval revokes the server grant and sends no model request');
-  // A timed-out approval response may already have committed the server grant.
-  async function loseApprovalAck(label) {
-    approvalDelay = 0; approvalAckDelay = 500;
-    await js(`document.querySelector('#research-toggle').checked=true;document.querySelector('#message-input').value=${JSON.stringify(label)};document.querySelector('#chat-form').requestSubmit()`);
-    await expectEventually("!document.querySelector('#research-consent').hidden && !document.querySelector('#research-approve').disabled", 'Lost-ack task missing');
-    const id = 'task-' + researchSequence;
-    await js("window.researchOriginalTimer=window.setTimeout;window.setTimeout=function(fn,ms,...args){return window.researchOriginalTimer(fn,ms===10000?40:ms,...args)}");
-    await click('#research-approve');
-    await expectEventually("document.querySelector('#research-feedback').textContent.includes('timed out') && !document.querySelector('#research-retry').hidden", 'Lost approval acknowledgment must offer explicit retry');
-    await js("window.setTimeout=window.researchOriginalTimer;delete window.researchOriginalTimer");
-    assert.equal(researchTasks.get(id).status, 'approved', 'Fixture must commit approval before response timeout');
-    return id;
-  }
-  const beforeLostCancel = calls.filter(call => call.path === '/api/chat').length;
-  const lostCancelID = await loseApprovalAck('Keep this draft after lost approval acknowledgment');
-  await click('#research-cancel');
-  await expectEventually("document.querySelector('#research-consent').hidden && !document.querySelector('#send-button').disabled", 'Lost-ack Cancel did not finish');
-  ok(researchTasks.get(lostCancelID).status === 'revoked' && calls.filter(call => call.path === '/api/chat').length === beforeLostCancel, 'Cancel after lost approval acknowledgment revokes the committed grant without model requests');
-  for (const action of ['cancel','decline','retry']) {
-    for (const failure of ['error','timeout']) {
-      const before = calls.length;
-      const id = await loseApprovalAck('Lost-ack ' + action + ' ' + failure);
-      const count = researchSequence;
-      const actionSelector = '#research-' + action;
-      stopFailure = failure === 'error'; stopDelay = failure === 'timeout' ? 500 : 0;
-      if (failure === 'timeout') await js("window.researchOriginalTimer=window.setTimeout;window.setTimeout=function(fn,ms,...args){return window.researchOriginalTimer(fn,ms===10000?40:ms,...args)}");
-      await click(actionSelector);
-      const failureText = failure === 'error' ? 'Fixture stop unavailable' : 'timed out';
-      await expectEventually(`document.querySelector('#research-feedback').textContent.includes(${JSON.stringify(failureText)}) && ${action === 'retry' ? "!document.querySelector('#research-retry').hidden && !document.querySelector('#research-feedback').textContent.includes('review a new permission')" : "document.querySelector('#research-feedback').textContent.includes('close this permission')"}`, 'Failed revocation must remain visible for ' + action);
-      if (failure === 'timeout') await js("window.setTimeout=window.researchOriginalTimer;delete window.researchOriginalTimer");
-      ok(await visible('#research-consent') && researchSequence === count && !calls.slice(before).some(call => call.path === '/api/chat'), action + ' keeps the known task/card and sends no model request after revoke ' + failure);
-      assert.equal(researchTasks.get(id).status, 'approved', 'Unconfirmed revocation must not discard the approved task');
-      stopFailure = false; stopDelay = 200;
-      await click(actionSelector);
-      await until(() => Promise.resolve(calls.filter(call => call.path === '/api/research/tasks/' + id + '/revoke').length === 2), 'Retry must revoke the original immutable task');
-      if (action === 'retry') {
-        // Programmatic activation and Escape must not overlap replacement.
-        await click('#research-retry'); await click('#research-cancel'); await click('#research-decline');
-        await js("document.querySelector('#research-consent').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
-        assert.equal(researchSequence, count, 'Replacement must wait for confirmed revocation');
-        await expectEventually("!document.querySelector('#research-approve').disabled", 'Retry must prepare a fresh pending card');
-        ok(researchTasks.get(id).status === 'revoked' && researchSequence === count + 1 && researchTasks.get('task-' + researchSequence).status === 'pending' && !calls.slice(before).some(call => call.path === '/api/chat'), 'Retry confirms old revocation before one fresh pending task without approval/model reuse');
-        stopDelay = 0;
-        await click('#research-cancel');
-      }
-      await expectEventually("document.querySelector('#research-consent').hidden && !document.querySelector('#send-button').disabled", action + ' recovery must finish');
-      assert.equal(researchTasks.get(id).status, 'revoked');
-      const sent = calls.slice(before).filter(call => call.path === '/api/chat');
-      ok(sent.length === (action === 'decline' ? 1 : 0) && sent.every(call => !call.payload.research_task_id), action + ' recovery revokes the old grant and never submits a research model request');
-      stopDelay = 0;
-    }
-  }
+  await send('Keep this draft when web search is unconfigured'); await done();
+  assert.equal(chatCalls().length,beforeUnavailable,'Unavailable research must not silently fall back to another mode');
+  assert.equal(await js("document.querySelector('#message-input').value"),'Keep this draft when web search is unconfigured');
+
+  searchAvailable=true;
+  await send('Ask for account-wide search permission'); await pendingSearch();
+  await click('#research-scope-toggle');
+  await click('#research-scope-options [data-scope=always]');
+  assert.equal(searchWrites().length,3);
+  await click('#research-approve'); await done();
+  assert.deepEqual(searchWrites().at(-1).payload,{id:'task-6-query',scope:'always'});
+  await click('#settings-button');
+  await expectEventually("document.querySelectorAll('#permissions-list li').length===2", 'Settings did not load saved search grants');
+  assert.equal(await js("document.querySelector('#research-settings-card ~ .settings-card').id"),'permissions-card');
+  assert.equal(await js("!document.querySelector('#permissions-list img') && document.querySelector('#permissions-list').textContent.includes('<img src=x> Saved conversation')"),true);
+  revokeAckLost=true;
+  await js("document.querySelector('#permissions-list button').click();document.querySelector('#permissions-list button')?.click()");
+  await expectEventually("document.querySelectorAll('#permissions-list li').length===1 && document.querySelector('#permissions-list').textContent.includes('Saved conversation')", 'Unconfirmed revoke must reconcile with the current list');
+  assert.deepEqual(calls.filter(c=>c.path==='/api/research/permissions/revoke').map(c=>c.payload),[{id:'all-grant'}],'Revocation targets exactly one grant without replay');
+  await click('#permissions-list button');
+  await expectEventually("document.querySelector('#permissions-status').textContent.includes('No saved')", 'Authoritative empty permissions not rendered');
+  assert.deepEqual(calls.filter(c=>c.path==='/api/research/permissions/revoke').map(c=>c.payload),[{id:'all-grant'},{id:'session-grant'}]);
+  ok(true,'Settings lists account and named session grants and reconciles failed acknowledgments without replay');
   assert.deepEqual(runtimeErrors, []);
   console.log('PASS isolated research consent/control browser regressions (no live provider calls)');
 } finally {

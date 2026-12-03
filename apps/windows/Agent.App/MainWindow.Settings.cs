@@ -30,6 +30,7 @@ public sealed partial class MainWindow
         MountSettingsCard(C<ContentControl>("ConnectionSection"), "\uE968");
         MountSettingsCard(C<ContentControl>("ChatGPTSection"), "\uE8BD");
         MountSettingsCard(C<ContentControl>("ResearchSection"), "\uE721");
+        MountSettingsCard(C<ContentControl>("PermissionsSection"), "\uE72E");
         MountSettingsCard(C<ContentControl>("MemorySection"), "\uE8A5");
         MountSettingsCard(C<ContentControl>("PasswordSection"), "\uE72E");
         MountSettingsCard(C<ContentControl>("SignOutSection"), "\uF3B1");
@@ -125,7 +126,7 @@ public sealed partial class MainWindow
         var c=Need();long epoch=accountEpoch;var user=await c.GetAsync("/api/auth/me",cancellation ?? accountLifetime.Token);cancellation?.ThrowIfCancellationRequested();if(!IsCurrentSession(c,epoch))return;
         RenderAccountName(user.Text("username"));C<TextBlock>("ServerDescription").Text=c.Endpoint.Authority;accountView.MarkLoaded(SettingsSection.Account);
         // Each read reports its own failure; unavailable ChatGPT must not hide memory or research.
-        foreach(var load in new Func<CancellationToken?, Task>[]{RefreshProviderAsync,RefreshResearchAsync,RefreshMemoryAsync})
+        foreach(var load in new Func<CancellationToken?, Task>[]{RefreshProviderAsync,RefreshResearchAsync,RefreshPermissionsAsync,RefreshMemoryAsync})
         {
             if(!IsCurrentSession(c,epoch))return;
             try{await load(cancellation);}catch(SessionExpiredException){throw;}catch(OperationCanceledException){throw;}catch{cancellation?.ThrowIfCancellationRequested();if(IsCurrentSession(c,epoch))Notify("Some Settings data is unavailable. Refresh the affected section to retry.");}
@@ -245,7 +246,18 @@ public sealed partial class MainWindow
         accountView.Require(SettingsSection.Research);var c=Need();long epoch=accountEpoch;string revision=researchSettings.Text("revision");
         string key=C<PasswordBox>("BraveKey").Password;C<PasswordBox>("BraveKey").Password="";
         object payload=action=="verify"?new{expected_revision=revision,api_key=key}:new{expected_revision=revision};
-        await c.PostAsync("/api/research/settings/"+action,payload,accountLifetime.Token);if(IsCurrentSession(c,epoch)){await RefreshResearchAsync();Notify("Research connection updated. No task consent has been granted.",false);}
+        bool changesKey = action is "verify" or "remove";
+        if (changesKey) ClearSearchPermissions("Updating search permissions…");
+        try
+        {
+            await c.PostAsync("/api/research/settings/"+action,payload,accountLifetime.Token);
+            if(IsCurrentSession(c,epoch)) await RefreshResearchAsync();
+        }
+        finally
+        {
+            // Read the actual grants even when the key mutation was not acknowledged.
+            if (changesKey && IsCurrentSession(c,epoch)) await RefreshPermissionsAsync();
+        }
     }
     private async Task SaveBudgetAsync()
     {

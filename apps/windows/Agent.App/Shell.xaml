@@ -37,14 +37,38 @@
       <TextBlock Text="What can I help with?" FontSize="32" AutomationProperties.HeadingLevel="Level2"/>
       <TextBlock Text="Ask a question to start a conversation." Foreground="#a3aea6" FontSize="13"/>
      </StackPanel>
-     <StackPanel x:Name="Messages" Spacing="26" Visibility="Collapsed"/>
+     <StackPanel Spacing="12">
+      <StackPanel x:Name="Messages" Spacing="26" Visibility="Collapsed"/>
+      <Border x:Name="SearchConsent" Visibility="Collapsed" HorizontalAlignment="Left" MaxWidth="520"
+              Padding="12" Margin="0,0,0,8" CornerRadius="8" Background="#242a26" BorderBrush="#46554a" BorderThickness="1">
+       <StackPanel Spacing="8">
+        <TextBlock Text="Search the public web?" FontSize="15" FontWeight="SemiBold" AutomationProperties.HeadingLevel="Level2"/>
+        <StackPanel Spacing="2">
+         <TextBlock x:Name="SearchQueryLabel" Text="Query to send to Brave Search" FontSize="11" Foreground="#a3aea6"/>
+         <TextBlock x:Name="SearchQuery" FontSize="12" FontFamily="Consolas" TextWrapping="Wrap"
+                    IsTextSelectionEnabled="True" AutomationProperties.LiveSetting="Polite"/>
+        </StackPanel>
+        <Grid ColumnSpacing="6" HorizontalAlignment="Left">
+         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+         <StackPanel Orientation="Horizontal" Spacing="1">
+          <Button x:Name="SearchAllow" Content="Allow once" FontSize="12" FontWeight="SemiBold" MinHeight="40" MinWidth="104"
+                  Background="#b4d6a3" Foreground="#182217" BorderThickness="0" CornerRadius="6,0,0,6"/>
+          <Button x:Name="SearchScope" AutomationProperties.Name="Choose approval duration" ToolTipService.ToolTip="Choose approval duration"
+                  Width="40" MinHeight="40" Padding="0" Background="#b4d6a3" Foreground="#182217" BorderThickness="0" CornerRadius="0,6,6,0">
+           <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE70D;" FontSize="12" AutomationProperties.AccessibilityView="Raw"/>
+          </Button>
+         </StackPanel>
+         <Button x:Name="SearchCancel" Grid.Column="1" Content="Cancel" FontSize="12" MinHeight="40" Background="Transparent"/>
+        </Grid>
+        <TextBlock x:Name="SearchFeedback" Visibility="Collapsed" FontSize="12" Foreground="#a3aea6" AutomationProperties.LiveSetting="Polite"/>
+       </StackPanel>
+      </Border>
+     </StackPanel>
     </Grid>
    </ScrollViewer>
    <StackPanel Grid.Row="1" MaxWidth="796" Padding="24,8,24,16" Spacing="8">
     <Grid x:Name="RequestActions" Visibility="Collapsed" ColumnSpacing="6">
      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-     <Button x:Name="StopResearch" Visibility="Collapsed" HorizontalAlignment="Stretch" MinHeight="36"><TextBlock Text="Stop research"/></Button>
-     <Button x:Name="RevokeResearch" Grid.Column="1" Visibility="Collapsed" HorizontalAlignment="Stretch" MinHeight="36"><TextBlock Text="Revoke permission"/></Button>
      <Button x:Name="CancelRequest" Grid.Column="2" Visibility="Collapsed" HorizontalAlignment="Stretch" MinHeight="36"><TextBlock Text="Cancel request"/></Button>
     </Grid>
     <TextBlock Text="Messages and replies are saved to your account after each successful request." Foreground="#a3aea6" FontSize="11"/>
@@ -55,7 +79,7 @@
        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
        <ComboBox x:Name="Models" MinWidth="104" MaxWidth="160" MinHeight="32" FontSize="12" VerticalAlignment="Center" AutomationProperties.Name="Chat model"/>
-       <CheckBox x:Name="ResearchToggle" Grid.Column="1" MinWidth="0" MinHeight="32" FontSize="12" Foreground="#a3aea6" Content="Research public web" ToolTipService.ToolTip="Ask for permission to research the public web for this message"/>
+       <CheckBox x:Name="ResearchToggle" Grid.Column="1" MinWidth="0" MinHeight="32" FontSize="12" Foreground="#a3aea6" Content="Research public web" ToolTipService.ToolTip="Let Agent propose a public-web search for this message"/>
        <Button x:Name="Send" Grid.Column="2" Content="Send" MinHeight="36" MinWidth="54" FontSize="12" FontWeight="SemiBold" Background="#b4d6a3" Foreground="#182217"/>
       </Grid>
      </StackPanel>
@@ -222,7 +246,7 @@
        <TextBlock Text="Web research" Style="{StaticResource SettingsHeading}"/>
        <StackPanel Spacing="10">
        <TextBlock x:Name="ResearchStatus" Foreground="#a3aea6"/>
-       <TextBlock Text="Use your own Brave Search key. Each research task still needs your explicit permission." Foreground="#a3aea6"/>
+       <TextBlock Text="Use your own Brave Search key. Saving a key does not grant permission to search." Foreground="#a3aea6"/>
        <PasswordBox x:Name="BraveKey" Header="Brave Search API key" Background="#202322"/>
        <StackPanel x:Name="BraveActions" Spacing="8">
         <Button x:Name="SaveBraveKey"><TextBlock Text="Verify and save key"/></Button>
@@ -239,6 +263,17 @@
         </StackPanel>
        </Expander>
        <Button x:Name="ResearchHistory"><TextBlock Text="View search usage history"/></Button>
+       </StackPanel>
+      </StackPanel>
+     </ContentControl>
+     <ContentControl x:Name="PermissionsSection" IsTabStop="False" HorizontalContentAlignment="Stretch">
+      <StackPanel>
+       <TextBlock Text="Permissions" Style="{StaticResource SettingsHeading}"/>
+       <StackPanel Spacing="8">
+        <TextBlock Text="Manage saved permissions for public-web searches." Foreground="#a3aea6"/>
+        <TextBlock x:Name="PermissionsMessage" Foreground="#a3aea6" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+        <StackPanel x:Name="PermissionGrants" Spacing="8"/>
+        <Button x:Name="RefreshPermissions" Content="Refresh permissions"/>
        </StackPanel>
       </StackPanel>
      </ContentControl>

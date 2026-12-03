@@ -25,17 +25,21 @@ type researchWebClient interface {
 	searchProvider() string
 }
 type researchTask struct {
-	ID              string    `json:"id"`
-	Status          string    `json:"status"`
-	ExpiresAt       time.Time `json:"expires_at"`
-	SearchProvider  string    `json:"search_provider"`
-	SearchAvailable bool      `json:"search_available"`
-	Scope           string    `json:"scope"`
-	owner           string
-	digest          [32]byte
-	cancel          context.CancelFunc
-	web             researchWebClient
-	configRevision  string
+	ID               string                 `json:"id"`
+	Status           string                 `json:"status"`
+	ExpiresAt        time.Time              `json:"expires_at"`
+	SearchProvider   string                 `json:"search_provider"`
+	SearchAvailable  bool                   `json:"search_available"`
+	Scope            string                 `json:"scope"`
+	PendingSearch    *pendingResearchSearch `json:"pending_search,omitempty"`
+	owner            string
+	digest           [32]byte
+	cancel           context.CancelFunc
+	web              researchWebClient
+	configRevision   string
+	conversationID   string
+	newSessionGrant  string
+	usedSearchGrants map[string]bool
 }
 type researchService struct {
 	mu       sync.Mutex
@@ -43,6 +47,7 @@ type researchService struct {
 	web      researchWebClient
 	now      func() time.Time
 	settings *researchSettingsService
+	accounts *accountStore
 }
 
 func newResearchService(web researchWebClient) *researchService {
@@ -54,6 +59,8 @@ func researchDigest(request chatRequest) [32]byte {
 	return sha256.Sum256(b)
 }
 func (s *researchService) register(mux *http.ServeMux, accounts *accountStore) {
+	s.accounts = accounts
+	s.registerSearchPermissions(mux, accounts)
 	if s.settings != nil {
 		s.settings.register(mux)
 	}
@@ -86,6 +93,7 @@ func decodeResearchJSON(w http.ResponseWriter, r *http.Request, value any, limit
 	return true
 }
 func (s *researchService) create(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if requestIsCrossSite(r) {
 		writeChatError(w, 403, "Cross-site research requests are not allowed.")
 		return
@@ -96,6 +104,11 @@ func (s *researchService) create(w http.ResponseWriter, r *http.Request) {
 	}
 	if validateChatMessages(req.Messages) != nil || len(req.Model) > 256 || req.ResearchTaskID != "" || (req.RunID != "" && !runIDPattern.MatchString(req.RunID)) || req.OmittedMessages < 0 || req.OmittedMessages > 1000000 {
 		writeChatError(w, 400, "Invalid research request.")
+		return
+	}
+	searchOnly := r.URL.Query().Get("mode") == "search"
+	if r.URL.RawQuery != "" && !searchOnly {
+		writeChatError(w, 400, "Invalid research mode.")
 		return
 	}
 	user, _ := currentAuthUser(r.Context())
@@ -122,6 +135,14 @@ func (s *researchService) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t := &researchTask{ID: uuid.NewString(), Status: "pending", ExpiresAt: s.now().Add(researchGrantTTL), SearchProvider: web.searchProvider(), SearchAvailable: web.searchAvailable(), Scope: "public_web", owner: user.ID, digest: researchDigest(req), web: web, configRevision: revision}
+	if searchOnly {
+		if !t.SearchAvailable {
+			writeChatError(w, 409, "Connect Brave Search in Settings → Web Research before searching.")
+			return
+		}
+		// Approval here starts the model, not an outbound search.
+		t.Scope, t.Status, t.conversationID = publicWebSearchScope, "approved", req.ConversationID
+	}
 	s.tasks[t.ID] = t
 	writeChatJSON(w, 201, map[string]any{"task": t})
 }
@@ -129,6 +150,7 @@ func terminalResearch(status string) bool {
 	return status != "pending" && status != "approved" && status != "running"
 }
 func (s *researchService) taskHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == "POST" {
 		if requestIsCrossSite(r) {
 			writeChatError(w, 403, "Cross-site research requests are not allowed.")
@@ -149,6 +171,7 @@ func (s *researchService) taskHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.now().Before(t.ExpiresAt) && !terminalResearch(t.Status) {
 		t.Status = "expired"
+		t.PendingSearch = nil
 		if t.cancel != nil {
 			t.cancel()
 		}
@@ -163,6 +186,7 @@ func (s *researchService) taskHandler(w http.ResponseWriter, r *http.Request) {
 			t.Status = "approved"
 		case !terminalResearch(t.Status):
 			t.Status = "cancelled"
+			t.PendingSearch = nil
 			if r.URL.Path == "/api/research/tasks/"+t.ID+"/revoke" {
 				t.Status = "revoked"
 			}
@@ -216,6 +240,7 @@ func (s *researchService) commit(ctx context.Context, t *researchTask, save func
 func (s *researchService) finish(t *researchTask, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	t.PendingSearch = nil
 	if t.Status == "running" {
 		t.Status = "completed"
 		if err != nil {
@@ -370,7 +395,7 @@ func traceResearchModelEnd(ctx context.Context, turn researchTurn, err error) {
 		c.persist()
 	}
 }
-func traceResearchTool(ctx context.Context, call researchCall, output, state string) {
+func traceResearchTool(ctx context.Context, call researchCall, output, state string, consent ...string) {
 	if c := captureFrom(ctx); c != nil && c.run.Research != nil {
 		if state == "running" || state == "rejected" {
 			id, _ := boundedTraceText(call.ID)
@@ -382,7 +407,11 @@ func traceResearchTool(ctx context.Context, call researchCall, output, state str
 				name = "unknown"
 			}
 			args, truncated := c.researchValue(call.Arguments)
-			c.run.ToolCalls = append(c.run.ToolCalls, RunResearchToolCall{ID: id, Name: name, State: state, ConsentBasis: "explicit_task_approval", Arguments: args, Truncated: truncated})
+			basis := c.run.Research.ConsentBasis
+			if len(consent) > 0 {
+				basis = consent[0]
+			}
+			c.run.ToolCalls = append(c.run.ToolCalls, RunResearchToolCall{ID: id, Name: name, State: state, ConsentBasis: basis, Arguments: args, Truncated: truncated})
 			c.run.Events = append(c.run.Events, RunEvent{"tool", name, time.Now(), state})
 		} else if len(c.run.ToolCalls) > 0 {
 			v := &c.run.ToolCalls[len(c.run.ToolCalls)-1]

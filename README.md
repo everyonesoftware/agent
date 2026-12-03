@@ -152,34 +152,31 @@ node tests/usage-history-ui.mjs --browser
 AGENT_HISTORY_BROWSER=1 go test -run '^TestUsageHistoryProductionBrowser$' -count=1 -v .
 ```
 
-## Public-web research with task-scoped consent
+## Public-web search permissions
 
-Ordinary chat has no tools. To research a task, enable **Research public web**
-in the composer and submit the prompt. Agent shows an inline consent card before
-making a model or web request for that task. The card identifies the search
-provider, displays the task prompt, and explains which information leaves the
-server. Choose **Allow for this task**, **Answer without browsing**, or **Cancel**.
-Cancelling preserves the draft; declining uses ordinary no-tool chat. There is
-no blanket or remembered approval in this first milestone.
+Ordinary chat has no tools. To search, enable the composer's web option and
+send your message. If the model asks to search and no grant applies, Agent pauses
+the response and shows the exact query before sending it to Brave Search. The
+split button defaults to **Allow once** for just that query. The arrow lets you
+select **Allow session** for this conversation or **Allow always** for all of
+your conversations; then activate the primary button to confirm. **Cancel**
+stops the response. Manage or revoke remembered grants in **Settings → Permissions**.
 
 Research sends only the final user prompt, trusted runtime instructions, and
 research tool exchanges to the model; it does not include earlier conversation
-messages. Search queries may include information from that displayed prompt.
-Retrieved page text and search results also go to the selected model provider.
-Do not put private information in a research prompt unless you intend to permit
-that disclosure. The research permission never grants local-file access, signed-in
-browser access, memory/skill writes, terminal execution, messaging, or publishing.
-Unknown tools and targets outside the implemented public-web boundary are rejected,
-not silently given additional permission.
+messages. Search queries may include information from that prompt, and search
+results go to the selected model provider. Do not put private information in a
+search prompt unless you intend to permit that disclosure. Search grants never
+authorize page retrieval, local files, signed-in browser access, memory writes,
+terminal execution, messaging, publishing, or any other tool.
 
-Public-page retrieval works without a search credential. General web search uses
-the official Brave Search API after you configure your own key in
+Web search uses the official Brave Search API after you configure your own key in
 **Settings → Web research**. Select **Verify & save key** to send one explicit
 `Agent connection test` query to Brave; this may count toward provider usage and
 does not send your chat history. The key is saved only after verification succeeds.
 No environment variable or shared-key fallback is used for Brave Search, and no
-search subscription is created automatically. Without your own saved key, the
-consent card reports **page retrieval only** and the model has no search tool.
+search subscription is created automatically. Without your own saved key,
+search is unavailable. Saving a key does not grant permission.
 
 Each Agent user has separate search settings. The browser receives only status,
 the key's final characters, revision metadata, verification timestamps, and
@@ -213,7 +210,7 @@ release the reservation. In-flight requests and requests with uncertain outcomes
 cap and are shown separately, not mislabeled as successful or billed requests.
 Reservations persist across restarts. At the cap, Agent stops new Brave searches
 until the next period or an explicit cap change; it does not silently switch
-providers. Existing evidence and public-page retrieval remain usable. Local
+providers. Existing evidence remains usable. Local
 storage failures fail closed rather than allowing untracked requests.
 
 The secondary **Brave-reported rate limits** disclosure retains the saved
@@ -228,15 +225,15 @@ the Agent request history is retained.
 Opening Settings and saving a cap read or write local metadata only, never a
 background Brave query. Use **Brave dashboard** for current provider plan and
 billing details. Configuring a cap does not authorize research or change existing
-task permissions.
+search permissions.
 
 Use **Replace key** to enter a new credential; a failed verification leaves the
 previous saved key unchanged. **Test connection** checks the saved key without
 returning it to the browser. **Remove** requires confirmation and removes the key
 only from your Agent account, not from Brave. Removing or successfully replacing
-a key invalidates that user's pending research approvals and stops active research
-using the old configuration. Other users, public-page retrieval, and ChatGPT
-connections are unaffected; already-sent requests cannot be recalled. Revision
+a key clears that user's search grants and stops active requests using the old
+configuration. Other users and ChatGPT connections are unaffected; already-sent
+requests cannot be recalled. Revision
 checks prevent stale tabs or delayed verification from overwriting newer settings
 or resurrecting a removed key. Saving a key never approves a research task.
 
@@ -247,7 +244,7 @@ bounded request body. Raw keys are never returned. Stale revisions return 409
 without silently retrying a mutation. Budget saves additionally require
 `expected_budget_revision`, `enabled`, `maximum` (1–10,000,000), `period` (`day`
 or `month`) and `timezone` (an IANA timezone name). Budget changes have their own
-revision and do not invalidate task approvals. The production-router/browser integration
+revision and do not invalidate search permissions. The production-router/browser integration
 uses real local account storage and isolated Brave/model HTTP fixtures:
 
 ```sh
@@ -258,30 +255,22 @@ This browser check requires Node and Chromium. Its package-private upstream
 factory is a test seam, not a configurable proxy or permission to bypass public
 URL checks in a deployed Agent server.
 
-While a research request is running, **Public web only**, **Stop**, and
-**Permissions** remain visible. Permissions exposes the current scope and a
-**Revoke** action. Stop/revoke is enforced server-side and cancels in-flight
-work; aborting a browser fetch alone is not treated as revocation. Cancellation
-cannot undo model/search/page requests already sent. Tool calls, elapsed time,
-network input, and captured output are bounded. Retrieval uses unauthenticated
-HTTP(S) GET requests with no browser cookies, no JavaScript execution, and
-public-address validation at connection and redirect boundaries. Private,
-loopback, link-local, and metadata addresses are not permitted.
+Stop and grant revocation are enforced server-side. Cancellation cannot undo
+model or search requests already sent. Tool calls, elapsed time, network input,
+and captured output are bounded. One-time approvals are bound to the exact
+pending query and task. Conversation grants survive reopening that conversation
+and are removed when it is deleted. Conversation and account grants are stored
+server-side and survive a restart; pending requests do not.
 
-Approvals belong to the signed-in Agent user and an immutable task request.
-They expire, are consumed only once, and cannot authorize a different prompt,
-model selection, conversation, or run. Completion closes the permission. Pending
-and active permissions are held in server memory, so a server restart invalidates
-them rather than restoring authorization. Research permissions are separate from
-the existing persistent conversation and Run Inspector records.
-
-Authenticated, no-store routes are `GET /api/research`,
-`POST /api/research/tasks`, `GET /api/research/tasks/{id}`, and
-`POST /api/research/tasks/{id}/{approve|stop|revoke}`. Creation takes the ordinary
-chat payload and performs no model or web I/O. Approval actions accept `{}`;
-`POST /api/chat` additionally accepts `research_task_id` for the approved immutable
-request. Foreign task IDs look missing. Rejected, expired, changed, or already-used
-approvals do not authorize tool execution.
+The authenticated protocol creates search-only tasks with
+`POST /api/research/tasks?mode=search`. Creation takes the normal chat payload
+and performs no model or web I/O. `POST /api/chat` with `research_task_id` starts
+the bound model response. Poll `GET /api/research/tasks/{id}` for `pending_search`
+and POST `{id,scope}` to `/api/research/tasks/{id}/search` to allow that query.
+`POST /api/research/tasks/{id}/stop` accepts `{}`. The durable grant list and
+revocation use `GET /api/research/permissions` and
+`POST /api/research/permissions/revoke` with `{id}`. The older task approval
+protocol remains separate for older clients; it does not read these grants.
 
 The production-server browser regression uses isolated SQLite account storage
 and a local model HTTP fixture, with no real credentials, inference, or public-web

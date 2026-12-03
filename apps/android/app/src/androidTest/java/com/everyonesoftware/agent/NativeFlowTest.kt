@@ -39,6 +39,75 @@ class NativeFlowTest {
   restored.close()
  }
  @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+ @Test fun productionRouterSearchPermissionCanBeGrantedAndRevoked() {
+  val args=androidx.test.platform.app.InstrumentationRegistry.getArguments()
+  val endpoint=requireNotNull(args.getString("agentFixture")) { "Pass -e agentFixture with the opt-in real-router fixture URL" }
+  val controller=AgentController(MemorySessionStore(),CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate))
+  val prompt="Native Android permission acceptance"
+  val reply="Native acceptance fixture reply. This response traversed the real Agent server and local test provider."
+  fun idle() { compose.waitUntil(30000) { !controller.state.value.busy } }
+  fun awaitSearch() {
+   compose.waitUntil(30000) { controller.state.value.pendingResearch!=null || !controller.state.value.busy }
+   assertEquals(controller.state.value.error,"native fixture public search",controller.state.value.pendingResearch?.query)
+   compose.onNodeWithText("native fixture public search").assertIsDisplayed()
+  }
+  try {
+   compose.runOnUiThread {
+    compose.activity.setContent { AgentTheme { AgentApp(controller) } }
+    controller.login(endpoint,"android-search-${System.currentTimeMillis()}","native-fixture-password",true)
+   }
+   idle()
+   assertNotNull(controller.state.value.error,controller.state.value.user)
+   compose.onNodeWithContentDescription("Settings").performClick()
+   idle()
+   val settings=compose.onNodeWithTag("settings-scroll")
+   settings.performScrollToNode(hasText("Brave Search API key"))
+   compose.onNodeWithText("Brave Search API key").performTextInput("synthetic-native-android-permissions")
+   settings.performScrollToNode(hasText("Verify and save key"))
+   compose.onNodeWithText("Verify and save key").performClick()
+   idle()
+   assertTrue(controller.state.value.error,controller.state.value.researchSettings?.flag("configured")==true)
+   compose.onNodeWithContentDescription("Back to chat").performClick()
+   compose.onNode(hasText("Request web research") and hasClickAction()).performClick()
+   compose.onNodeWithTag("composer").performTextInput(prompt)
+   compose.onNodeWithTag("send").performClick()
+   awaitSearch()
+   compose.onNodeWithContentDescription("Choose approval duration").performClick()
+   compose.onNodeWithText("Allow session").performClick()
+   compose.onNodeWithText("Allow session").performClick()
+   idle()
+   compose.onNodeWithText(reply).assertIsDisplayed()
+   compose.onNode(hasText("Request web research") and hasClickAction()).assertIsOff()
+   compose.onNodeWithTag("composer").performTextInput("An ordinary follow-up with a saved search grant")
+   compose.onNodeWithTag("send").performClick()
+   idle()
+   val ordinary=controller.state.value.messages.last()
+   assertEquals(reply,ordinary.text("content"))
+   compose.runOnUiThread { controller.inspectRun(ordinary.text("run_id")) }
+   idle()
+   assertTrue(controller.state.value.run!!.obj("run").text("id").isNotBlank())
+   assertTrue(controller.state.value.run!!.obj("run")["research"] !is kotlinx.serialization.json.JsonObject)
+   compose.runOnUiThread { controller.navigate("chat") }
+   compose.onNodeWithContentDescription("Settings").performClick()
+   idle()
+   val revoke=hasContentDescription("Revoke search permission for $prompt")
+   settings.performScrollToNode(revoke)
+   compose.onNode(revoke).performClick()
+   idle()
+   settings.performScrollToNode(hasText("No saved search permissions."))
+   compose.onNodeWithText("No saved search permissions.").assertIsDisplayed()
+   compose.onNodeWithContentDescription("Back to chat").performClick()
+   compose.onNode(hasText("Request web research") and hasClickAction()).performClick()
+   compose.onNodeWithTag("composer").performTextInput("A follow-up search needs a new permission")
+   compose.onNodeWithTag("send").performClick()
+   awaitSearch()
+   compose.onNodeWithText("Allow once").assertIsDisplayed()
+   compose.onNodeWithText("Cancel").performClick()
+   idle()
+   compose.onNodeWithText("Search the public web?").assertDoesNotExist()
+   assertEquals(4,controller.state.value.messages.size)
+  } finally { compose.runOnUiThread { controller.close() } }
+ }
  @Test fun loginChatHistoryAndApprovedSettingsReachRealTransport() {
   MockWebServer().use { server ->
    server.dispatcher = object: Dispatcher() { override fun dispatch(r: RecordedRequest): MockResponse {
@@ -51,6 +120,7 @@ class NativeFlowTest {
      "/api/auth/status" -> "{\"connected\":false,\"state\":\"disconnected\"}"
      "/api/auth/profiles" -> "{\"active_profile_id\":\"\",\"profiles\":[]}"
      "/api/research/settings" -> "{\"settings\":{\"revision\":\"r\",\"configured\":false,\"status\":\"not_configured\",\"budget\":{\"enabled\":false,\"maximum\":100,\"period\":\"month\",\"timezone\":\"UTC\",\"revision\":\"b\"}}}"
+     "/api/research/permissions" -> "{\"grants\":[]}"
      "/api/memories" -> "{\"enabled\":true,\"entries\":[]}"
      else -> "{}"
     }
@@ -70,7 +140,7 @@ class NativeFlowTest {
    compose.onNodeWithText("Saved chat").performClick()
    compose.waitUntil(20000) { compose.onAllNodesWithText("saved answer").fetchSemanticsNodes().isNotEmpty() }
    compose.onNodeWithContentDescription("Settings").performClick()
-   listOf("Updates","Connection","ChatGPT Connection","Web Research","Memory","Reset Password","Sign Out").forEach { section -> compose.onNodeWithTag("settings-scroll").performScrollToNode(hasText(section)); compose.onNodeWithText(section).assertExists() }
+   listOf("Updates","Connection","ChatGPT Connection","Web Research","Permissions","Memory","Reset Password","Sign Out").forEach { section -> compose.onNodeWithTag("settings-scroll").performScrollToNode(hasText(section)); compose.onNodeWithText(section).assertExists() }
    assertTrue(server.requestCount >= 9)
    controller.close()
   }

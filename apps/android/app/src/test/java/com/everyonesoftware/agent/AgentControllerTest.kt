@@ -9,6 +9,7 @@ import java.io.Closeable
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class AgentControllerTest {
  private class Fixture(owner: CoroutineScope) : Closeable {
@@ -28,6 +29,7 @@ class AgentControllerTest {
      "/api/auth/profiles" -> "{\"active_profile_id\":\"profile_abcdefghijklmnopqrstuv\",\"profiles\":[{\"id\":\"profile_abcdefghijklmnopqrstuv\"}]}"
      "/api/usage/status" -> "{\"profile_id\":\"profile_abcdefghijklmnopqrstuv\",\"connection_id\":\"connection\",\"snapshot\":{\"stale\":false,\"fetched_at\":123,\"windows\":[{\"id\":\"primary\",\"used_percent\":25}]}}"
      "/api/research/settings" -> "{\"settings\":{\"revision\":\"revision\",\"configured\":true}}"
+     "/api/research/permissions" -> "{\"grants\":[]}"
      "/api/memories" -> "{\"entries\":[]}"
      else -> "{}"
     })
@@ -44,6 +46,8 @@ class AgentControllerTest {
   private suspend fun until(check: ()->Boolean) { withTimeout(10000) { while(!check()) delay(5) } }
   private const val profile="profile_abcdefghijklmnopqrstuv"
   private const val pendingAttempt="12345678-1234-4234-8234-123456789abc"
+  private const val searchReady="""{"task":{"id":"task","scope":"public_web_search","status":"approved","search_available":true}}"""
+  private const val searchPending="""{"task":{"id":"task","status":"running","pending_search":{"id":"search-1","query":"  precise query  "}}}"""
   private fun resetStatus(credit: String="first", count: Int=2, complete: Boolean=true) = """{
    "profile_id":"$profile","connection_id":"connection","state":"connected","available":true,
    "snapshot":{"stale":false,"windows":[{"id":"primary","used_percent":25}]},
@@ -52,6 +56,25 @@ class AgentControllerTest {
    "next":{"credit_id":"$credit","expires_at":4102444800},"history":[{"kind":"expired","at":1795050000},{"kind":"used","at":1796000000}]}}
   """.trimIndent()
   private fun AgentController.offer(): ResetOffer? = state.value.let { resetOffer(it,it.resetCredits(java.time.Instant.now().epochSecond)) }
+ }
+ @Test fun researchStartsWithSearchOnlyModeAndExactChatRequest() = runBlocking {
+  Fixture(this).use { f ->
+   f.login()
+   f.handler={ r -> when(r.requestUrl!!.encodedPath) {
+    "/api/research/tasks" -> response("""{"task":{"id":"task","scope":"public_web_search","status":"approved","search_available":true}}""")
+    "/api/research/tasks/task" -> response("""{"task":{"id":"task","status":"running"}}""")
+    "/api/chat" -> response("""{"reply":"No search needed","conversation_id":"new"}""")
+    else -> null
+   } }
+   f.controller.send("Research this",true)!!.join()
+   val create=f.requests.single { it.requestUrl!!.encodedPath=="/api/research/tasks" }
+   assertEquals("/api/research/tasks?mode=search",create.path)
+   val chat=parseObject(f.requests.single { it.path=="/api/chat" }.body.readUtf8())
+   assertEquals("task",chat.text("research_task_id"))
+   assertEquals(parseObject(create.body.readUtf8()),JsonObject(chat.filterKeys { it!="research_task_id" }))
+   assertEquals("No search needed",f.controller.state.value.messages.last().text("content"))
+   assertFalse(f.requests.any { it.path?.endsWith("/approve")==true })
+  }
  }
  @Test fun resetSummarySeparatesIncompleteMissingAndZeroAndUsesEasternTime() = runBlocking {
   Fixture(this).use { f ->
@@ -202,38 +225,99 @@ class AgentControllerTest {
    assertNotNull(f.controller.offer())
   }
  }
- @Test fun switchingProviderAccountInvalidatesPreparedResearchOwnership() = runBlocking {
+ @Test fun changingServerInvalidatesPendingSearchOwnership() = runBlocking {
   Fixture(this).use { f ->
-   f.login(); f.settings()
-   f.handler={ r -> if(r.path=="/api/research/tasks") response("{\"task\":{\"id\":\"task\",\"scope\":\"public_web\",\"status\":\"pending\"}}") else null }
-   f.controller.send("research",true); f.idle()
-   assertNotNull(f.controller.state.value.pendingResearch)
-   f.controller.changeProfile("profile_otheraccountidentifier","fixture-password",false); f.idle()
-   assertNull("Pending permission belongs to the old provider account",f.controller.state.value.pendingResearch)
-   f.controller.approveResearch()?.join()
-   assertFalse(f.requests.any { it.path=="/api/research/tasks/task/approve" })
-  }
- }
- @Test fun stopDuringApprovalDoesNotStartChatAfterRevocation() = runBlocking {
-  Fixture(this).use { f ->
-   val approval=CountDownLatch(1)
+   val chat=CountDownLatch(1)
    try {
     f.login()
     f.handler={ r -> when(r.path) {
-     "/api/research/tasks" -> response("{\"task\":{\"id\":\"task\",\"scope\":\"public_web\",\"status\":\"pending\"}}")
-     "/api/research/tasks/task/approve" -> { approval.await(5,TimeUnit.SECONDS); response("{\"task\":{\"status\":\"approved\"}}") }
-     "/api/research/tasks/task/stop" -> response("{\"task\":{\"status\":\"cancelled\"}}")
-     "/api/chat" -> response("{\"reply\":\"must not be requested\"}")
+     "/api/research/tasks?mode=search" -> response(searchReady)
+     "/api/research/tasks/task" -> response(searchPending)
+     "/api/chat" -> { chat.await(5,TimeUnit.SECONDS); response("""{"reply":"stale reply"}""") }
      else -> null
     } }
-    f.controller.send("research",true); f.idle()
-    val owner=f.controller.approveResearch()!!
-    until { f.requests.any { it.path=="/api/research/tasks/task/approve" } }
-    f.controller.endResearch("stop")!!.join()
-    approval.countDown(); owner.join(); f.idle()
-    assertFalse("A revoked request must not proceed to chat",f.requests.any { it.path=="/api/chat" })
+    val owner=f.controller.send("research",true)!!
+    until { f.controller.state.value.pendingResearch!=null }
+    val search=f.controller.state.value.pendingResearch!!
+    f.controller.changeServer()
+    chat.countDown(); owner.join()
+    assertNull(f.controller.state.value.pendingResearch)
+    assertNull(f.controller.approveResearch("task",search,SearchScope.ALWAYS))
     assertTrue(f.controller.state.value.messages.isEmpty())
-   } finally { approval.countDown() }
+    assertFalse(f.requests.any { it.path=="/api/research/tasks/task/search" })
+   } finally { chat.countDown() }
+  }
+ }
+ @Test fun stopDuringApprovalDiscardsChatAndKeepsOwnerUntilApprovalSettles() = runBlocking {
+  Fixture(this).use { f ->
+   val approval=CountDownLatch(1)
+   val chat=CountDownLatch(1)
+   try {
+    f.login()
+    f.handler={ r -> when(r.path) {
+     "/api/research/tasks?mode=search" -> response(searchReady)
+     "/api/research/tasks/task" -> response(searchPending)
+     "/api/research/tasks/task/search" -> { approval.await(5,TimeUnit.SECONDS); response("""{"task":{"id":"task"}}""") }
+     "/api/research/tasks/task/stop" -> { chat.countDown(); response("""{"task":{"id":"task","status":"cancelled"}}""") }
+     "/api/chat" -> { chat.await(5,TimeUnit.SECONDS); response("""{"reply":"stale reply"}""") }
+     else -> null
+    } }
+    val owner=f.controller.send("research",true)!!
+    until { f.controller.state.value.pendingResearch!=null }
+    val search=f.controller.state.value.pendingResearch!!
+    assertEquals("  precise query  ",search.query)
+    assertNull(f.controller.approveResearch("other-task",search,SearchScope.ALWAYS))
+    f.controller.approveResearch("task",search,SearchScope.SESSION)!!
+    until { f.requests.any { it.path=="/api/research/tasks/task/search" } }
+    val decision=f.requests.single { it.path=="/api/research/tasks/task/search" }
+    assertEquals(json("id" to "search-1","scope" to "session"),parseObject(decision.body.readUtf8()))
+    assertNull(f.controller.approveResearch("task",search,SearchScope.ALWAYS))
+    f.controller.endResearch("task")!!.join()
+    assertEquals(json(),parseObject(f.requests.single { it.path=="/api/research/tasks/task/stop" }.body.readUtf8()))
+    assertTrue(f.controller.state.value.busy)
+    approval.countDown(); owner.join(); f.idle()
+    assertEquals(1,f.requests.count { it.path=="/api/chat" })
+    assertTrue(f.controller.state.value.messages.isEmpty())
+   } finally { approval.countDown(); chat.countDown() }
+  }
+ }
+ @Test fun openingSettingsReadsSavedSearchPermissions() = runBlocking {
+  Fixture(this).use { f ->
+   f.login(); f.settings()
+   assertEquals(1,f.requests.count { it.method=="GET" && it.path=="/api/research/permissions" })
+   assertFalse(f.requests.any { it.method=="POST" && it.path?.startsWith("/api/research/")==true })
+  }
+ }
+ @Test fun lostRevokeAcknowledgmentRefreshesGrantsWithoutReplayingTheWrite() = runBlocking {
+  Fixture(this).use { f ->
+   val revoked=AtomicBoolean(false)
+   f.handler={ r -> when(r.path) {
+    "/api/research/permissions" -> response(if(revoked.get()) """{"grants":[]}""" else """{"grants":[{"id":"grant","scope":"always"}]}""")
+    "/api/research/permissions/revoke" -> { revoked.set(true); response("""{"error":"Revoke response unavailable"}""",503) }
+    else -> null
+   } }
+   f.login(); f.settings()
+   val grant=f.controller.state.value.searchGrants!!.single()
+   f.controller.revokeSearchGrant(grant)!!.join()
+   val revoke=f.requests.single { it.path=="/api/research/permissions/revoke" }
+   assertEquals(json("id" to "grant"),parseObject(revoke.body.readUtf8()))
+   assertEquals(2,f.requests.count { it.path=="/api/research/permissions" })
+   assertEquals(emptyList<SearchGrant>(),f.controller.state.value.searchGrants)
+  }
+ }
+ @Test fun keyChangesReadBackRevokedGrantsEvenWhenAcknowledgmentIsLost() = runBlocking {
+  for(route in listOf("remove","verify")) Fixture(this).use { f ->
+   val changed=AtomicBoolean(false)
+   f.handler={ r -> when(r.path) {
+    "/api/research/settings/$route" -> { changed.set(true); response("""{"error":"Acknowledgment lost"}""",503) }
+    "/api/research/permissions" -> response(if(changed.get()) """{"grants":[]}""" else """{"grants":[{"id":"grant","scope":"always"}]}""")
+    else -> null
+   } }
+   f.login(); f.settings()
+   assertEquals(1,f.controller.state.value.searchGrants!!.size)
+   f.controller.researchSetting(route,"synthetic-key-replacement")!!.join()
+   assertEquals(emptyList<SearchGrant>(),f.controller.state.value.searchGrants)
+   assertEquals(1,f.requests.count { it.method=="POST" && it.path=="/api/research/settings/$route" })
   }
  }
  @Test fun testSavedKeyUsesCheckRouteWithRevisionAndNoCredential() = runBlocking {
@@ -278,24 +362,53 @@ class AgentControllerTest {
    try {
     f.login()
     f.handler={ r -> when(r.path) {
-     "/api/research/tasks" -> response("{\"task\":{\"id\":\"task\",\"scope\":\"public_web\",\"status\":\"pending\"}}")
-     "/api/research/tasks/task/approve" -> response("{\"task\":{\"status\":\"approved\"}}")
-     "/api/research/tasks/task/stop" -> response("{\"task\":{\"status\":\"$terminal\"}}")
+     "/api/research/tasks?mode=search" -> response(searchReady)
+     "/api/research/tasks/task" -> response(searchPending)
+     "/api/research/tasks/task/stop" -> response("{\"task\":{\"id\":\"task\",\"status\":\"$terminal\"}}")
      "/api/chat" -> { release.await(5,TimeUnit.SECONDS); response("{\"reply\":\"late research\",\"conversation_id\":\"old\"}") }
      else -> null
     } }
-    f.controller.send("research question",true); f.idle()
-    val owner=f.controller.approveResearch()!!
-    until { f.requests.any { it.path=="/api/chat" } }
-    val stop=f.controller.endResearch("stop")!!; stop.join()
+    val owner=f.controller.send("research question",true)!!
+    until { f.controller.state.value.pendingResearch!=null }
+    val stop=f.controller.endResearch("task")!!; stop.join()
+    assertFalse(f.requests.any { it.path=="/api/research/tasks/task/search" })
     assertTrue("Stop must not release the original chat mutation gate ($terminal)",f.controller.state.value.busy)
     assertNull(f.controller.send("new question",false))
     f.controller.newChat()
     assertNull(f.controller.openConversation(json("id" to "new")))
     release.countDown(); owner.join(); f.idle()
-    assertTrue("Stopped request must not append a late reply",f.controller.state.value.messages.isEmpty())
+    if(terminal=="cancelled") assertTrue("Confirmed cancellation must not append a late reply",f.controller.state.value.messages.isEmpty())
+    else assertEquals("late research",f.controller.state.value.messages.lastOrNull()?.text("content"))
     f.controller.newChat()
     assertEquals("",f.controller.state.value.conversation)
+   } finally { release.countDown() }
+  }
+ }
+ @Test fun failedStopLeavesTheSameSearchCancellableWithoutReplayingStop() = runBlocking {
+  Fixture(this).use { f ->
+   val release=CountDownLatch(1)
+   val stops=java.util.concurrent.atomic.AtomicInteger()
+   try {
+    f.login()
+    f.handler={ r -> when(r.path) {
+     "/api/research/tasks?mode=search" -> response(searchReady)
+     "/api/research/tasks/task" -> response(searchPending)
+     "/api/research/tasks/task/stop" -> if(stops.incrementAndGet()==1) response("""{"error":"Stop unavailable"}""",503)
+      else { release.countDown(); response("""{"task":{"id":"task","status":"cancelled"}}""") }
+     "/api/chat" -> { release.await(5,TimeUnit.SECONDS); response("""{"error":"Research was stopped"}""",409) }
+     else -> null
+    } }
+    val owner=f.controller.send("research question",true)!!
+    until { f.controller.state.value.pendingResearch!=null }
+    f.controller.endResearch("task")!!.join()
+    assertEquals("task",f.controller.state.value.activeResearch)
+    assertNotNull(f.controller.state.value.pendingResearch)
+    assertEquals(1,stops.get())
+    f.controller.endResearch("task")!!.join()
+    owner.join()
+    assertEquals(2,stops.get())
+    assertEquals("Response canceled",f.controller.state.value.notice)
+    assertTrue(f.controller.state.value.messages.isEmpty())
    } finally { release.countDown() }
   }
  }

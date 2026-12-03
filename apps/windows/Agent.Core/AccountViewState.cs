@@ -1,6 +1,6 @@
 namespace Agent.Core;
 
-public enum SettingsSection { Account, Provider, Research, Memory }
+public enum SettingsSection { Account, Provider, Research, Permissions, Memory }
 
 /// <summary>Account-bound drafts and mutation eligibility, shared with native view wiring.</summary>
 public sealed class AccountViewState
@@ -13,6 +13,7 @@ public sealed class AccountViewState
         clearPresentation();
     }
     public void MarkLoaded(SettingsSection section) => loaded.Add(section);
+    public void MarkUnloaded(SettingsSection section) => loaded.Remove(section);
     public bool IsLoaded(SettingsSection section) => loaded.Contains(section);
     public void Require(SettingsSection section)
     {

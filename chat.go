@@ -127,7 +127,7 @@ func chatHandlerWithResearch(provider modelProvider, accounts *accountStore, res
 			messages[0].Content += memoryInstructions(snapshot)
 		}
 		if task != nil {
-			messages = []chatMessage{{Role: "system", Content: researchInstructions(now, task.SearchAvailable)}, request.Messages[len(request.Messages)-1]}
+			messages = []chatMessage{{Role: "system", Content: researchInstructions(now, task.SearchAvailable, task.Scope == publicWebSearchScope)}, request.Messages[len(request.Messages)-1]}
 		}
 		var capture *runCapture
 		if accounts != nil {
@@ -154,9 +154,14 @@ func chatHandlerWithResearch(provider modelProvider, accounts *accountStore, res
 		if task != nil {
 			if c := captureFrom(ctx); c != nil {
 				c.researchBudget = 16 << 10
-				c.run.Research = &RunResearch{TaskID: task.ID, Scope: "public_web", ConsentBasis: "explicit_task_approval", HistoryPolicy: "final_user_message_only", ExpiresAt: task.ExpiresAt}
-				c.run.Events = append(c.run.Events, RunEvent{"consent", "Explicit task approval: public web only; earlier chat history excluded", now, "completed"})
-				c.run.Context.Tools = researchTools(task.SearchAvailable, false)
+				basis, note := "explicit_task_approval", "Explicit task approval: public web only; earlier chat history excluded"
+				searchOnly := task.Scope == publicWebSearchScope
+				if searchOnly {
+					basis, note = "search_permission_required", "Search only: each call requires a matching grant; earlier chat history excluded"
+				}
+				c.run.Research = &RunResearch{TaskID: task.ID, Scope: task.Scope, ConsentBasis: basis, HistoryPolicy: "final_user_message_only", ExpiresAt: task.ExpiresAt}
+				c.run.Events = append(c.run.Events, RunEvent{"consent", note, now, "completed"})
+				c.run.Context.Tools = researchToolSet(task.SearchAvailable, !searchOnly, false)
 				c.run.Context.OmittedMessages += len(request.Messages) - 1
 				c.persist()
 			}
@@ -219,7 +224,11 @@ func chatHandlerWithResearch(provider modelProvider, accounts *accountStore, res
 			var saveErr error
 			save := func() error {
 				var err error
-				conversationID, err = accounts.saveRunExchange(user, request.ConversationID, []chatMessage{request.Messages[len(request.Messages)-1], {Role: "assistant", Content: reply}}, runID)
+				newSearchGrant := ""
+				if task != nil {
+					newSearchGrant = task.newSessionGrant
+				}
+				conversationID, err = accounts.saveRunExchangeWithSearchGrant(user, request.ConversationID, []chatMessage{request.Messages[len(request.Messages)-1], {Role: "assistant", Content: reply}}, runID, newSearchGrant)
 				return err
 			}
 			if task != nil {

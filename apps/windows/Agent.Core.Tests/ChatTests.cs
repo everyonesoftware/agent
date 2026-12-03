@@ -25,7 +25,7 @@ public sealed class ChatTests
         Assert.Throws<ArgumentException>(()=>request.WithResearch(""));
         Assert.Equal("task",request.WithResearch("task").ResearchTaskId);Assert.Null(request.ResearchTaskId);
     }
-    [Fact] public void NativeSettingsFollowApprovedOrder()=>Assert.Equal(new[]{"Updates","Connection","ChatGPT Connection","Web Research","Memory","Reset Password","Sign Out"},ClientPresentation.SettingsOrder);
+    [Fact] public void NativeSettingsFollowApprovedOrder()=>Assert.Equal(new[]{"Updates","Connection","ChatGPT Connection","Web Research","Permissions","Memory","Reset Password","Sign Out"},ClientPresentation.SettingsOrder);
     [Fact] public void AllowanceNeverInventsMissingValues()
     {
         Assert.Null(ClientPresentation.Remaining(null));Assert.Null(ClientPresentation.Remaining(-1));Assert.Null(ClientPresentation.Remaining(101));Assert.Equal(82d,ClientPresentation.Remaining(18));

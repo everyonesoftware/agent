@@ -44,7 +44,7 @@ public sealed class ChatSession
 }
 public static class ClientPresentation
 {
-    public static IReadOnlyList<string> SettingsOrder {get;}=["Updates","Connection","ChatGPT Connection","Web Research","Memory","Reset Password","Sign Out"];
+    public static IReadOnlyList<string> SettingsOrder {get;}=["Updates","Connection","ChatGPT Connection","Web Research","Permissions","Memory","Reset Password","Sign Out"];
     public static double? Remaining(double? used)=>used is >=0 and <=100 ? Math.Round(100-used.Value,1) : null;
     public static Uri VerificationUri(string value)
     {

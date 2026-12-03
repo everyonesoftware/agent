@@ -31,7 +31,7 @@ if ($viewport.LocalName -cne 'Grid' -or $viewport.HasAttribute('MaxWidth') -or
 $column = $viewport.SelectSingleNode('./*[@x:Name="SettingsColumn"]', $namespaces)
 if ($column.GetAttribute('MaxWidth') -cne '648') { throw 'Settings lost its page-owned width cap' }
 $hosts = @($column.SelectNodes('./*/*[@x:Name and not(@x:Name="ChangelogStaging")]', $namespaces))
-$expected = @('UpdatesSection','ConnectionSection','ChatGPTSection','ResearchSection','MemorySection','PasswordSection','SignOutSection')
+$expected = @('UpdatesSection','ConnectionSection','ChatGPTSection','ResearchSection','PermissionsSection','MemorySection','PasswordSection','SignOutSection')
 if (($hosts | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') }) -join ',' -cne ($expected -join ',')) {
     throw 'Shared Settings card hosts missing or out of order'
 }
