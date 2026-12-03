@@ -34,6 +34,8 @@ let chatErrorAction = 'manage_usage';
 let logoutFailure = false;
 let passwordFailure = false;
 let chatDelay = 0;
+let prepareChatGate = null;
+let chatReplyGate = null;
 let loadDelay = 0;
 let activeProfile = 'p1';
 let profileFailure = false;
@@ -231,6 +233,7 @@ const server = createServer(async (req, res) => {
     let text = ''; for await (const chunk of req) text += chunk;
     call.payload = JSON.parse(text);
     if (url.search !== '?mode=auto') { json(400,{error:'Expected automatic preparation.'}); return; }
+    if (prepareChatGate) await prepareChatGate;
     json(200,{task:null}); return;
   }
   if (url.pathname === '/api/chat') {
@@ -238,6 +241,7 @@ const server = createServer(async (req, res) => {
     const payload = JSON.parse(text);
     call.payload = payload;
     if (payload.run_id) runs.set(payload.run_id, fixtureRun(payload.run_id, 'running', payload.messages));
+    if (chatReplyGate) await chatReplyGate;
     await new Promise(resolve => setTimeout(resolve, chatDelay));
     if (payload.run_id) runs.set(payload.run_id, fixtureRun(payload.run_id, chatFailure ? 'failed' : 'completed', payload.messages));
     if (chatFailure) { json(429, { error: 'Test plan allowance reached.', action: chatErrorAction, run_id:payload.run_id }); return; }
@@ -1074,16 +1078,32 @@ try {
   await click('#new-chat');
   ok(await visible('#welcome'), 'New conversation resets the conversation view');
   ok(!(await visible('#conversation-save-status')), 'An unsaved new conversation does not claim to be saved');
-  chatDelay = 1500;
-  await js("document.querySelector('#message-input').value='A test conversation';document.querySelector('#model-select').value='test-two';document.querySelector('#model-select').dispatchEvent(new Event('change'));document.querySelector('#chat-form').requestSubmit()");
-  await expectEventually("document.querySelector('#send-button').disabled", 'Send loading state missing');
-  await click('.inspect-run');
-  await expectEventually("document.querySelector('#run-state').textContent==='Running'", 'Pending model call did not expose its real running trace');
-  ok(await js("document.querySelector('#run-inspector').textContent.includes('Waiting for response')"), 'Inspector can monitor an in-flight request');
-  await screenshot('agent-run-inspector-running');
-  await click('#run-close');
-  await click('#new-chat');
-  await session('Dinner ideas');
+  let releasePrepare, releaseChatReply;
+  prepareChatGate = new Promise(resolve => { releasePrepare = resolve; });
+  chatReplyGate = new Promise(resolve => { releaseChatReply = resolve; });
+  try {
+    await js("document.querySelector('#message-input').value='A test conversation';document.querySelector('#model-select').value='test-two';document.querySelector('#model-select').dispatchEvent(new Event('change'));document.querySelector('#chat-form').requestSubmit()");
+    await expectEventually("document.querySelector('#send-button').disabled && document.querySelector('#notice').textContent.includes('Preparing response')", 'Preparation loading state missing');
+    ok(await js("!document.querySelector('.inspect-run')"), 'Preparation does not claim an inference run has started');
+    releasePrepare();
+    await until(() => {
+      const call = calls.findLast(call => call.path === '/api/chat' && call.payload?.messages.at(-1)?.content === 'A test conversation');
+      return call && runs.has(call.payload.run_id);
+    }, 'The fixture did not start the prepared chat run');
+    await expectEventually("!!document.querySelector('.inspect-run')", 'Running chat did not render its inspector action');
+    await click('.inspect-run');
+    await expectEventually("document.querySelector('#run-state').textContent==='Running'", 'Pending model call did not expose its real running trace');
+    ok(await js("document.querySelector('#run-inspector').textContent.includes('Waiting for response')"), 'Inspector can monitor an in-flight request');
+    await screenshot('agent-run-inspector-running');
+    await click('#run-close');
+    await click('#new-chat');
+    await session('Dinner ideas');
+  } finally {
+    releasePrepare();
+    releaseChatReply();
+    prepareChatGate = null;
+    chatReplyGate = null;
+  }
   await expectEventually("document.querySelector('#messages').textContent.includes('A real UI response')", 'Chat response missing');
   await expectEventually("document.querySelector('#conversation-title').textContent==='A test conversation'", 'New chat title did not update');
   ok(await js("document.querySelector('.message.assistant h2')?.textContent==='A formatted reply'"), 'New model replies use the same formatted renderer as saved conversations');
