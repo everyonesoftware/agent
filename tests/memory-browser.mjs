@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { spawnTestBrowser, waitForTestBrowser, stopTestBrowser } from './browser-launcher.mjs';
+import { inspectRunFromMenu } from './inspect-run-menu.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -172,7 +173,7 @@ async function freshChat(prompt, expected, absent = []) {
     assert.ok(!JSON.stringify(memory).includes(old), 'Old/disabled memory leaked into fresh-chat memory trace');
   }
   assert.ok(!JSON.stringify(trace).includes(providerKey), 'Fixture provider credential leaked into trace');
-  await click('.inspect-run[data-run-id="' + id + '"]');
+  await inspectRunFromMenu(js, '.inspect-run[data-run-id="' + id + '"]');
   await eventual(`!document.querySelector('#run-inspector').hidden && document.querySelector('#run-state').textContent === 'Completed'`, 'Run Inspector did not display the completed run');
   await click('#run-tab-context');
   await eventual(`!document.querySelector('#run-view-context').hidden && ${JSON.stringify(expected)}.every(entry => document.querySelector('#run-memory').textContent.includes(entry.content))`, 'Run Inspector did not render the exact saved memory snapshot');
@@ -233,9 +234,10 @@ try {
   pass('Fresh-chat provider wire includes the saved fact; inspector context.memory equals the persisted entry exactly');
   const suggestedFacts = ['I prefer quiet outdoor activities.', 'I don’t drink alcohol.', fact];
   const callsBeforeMenu = requests.length;
-  await click('.message-actions-toggle');
+  const userActions = '.message.user .message-actions-toggle';
+  await click(userActions);
   assert.equal(requests.length, callsBeforeMenu, 'Opening message actions must not invoke inference');
-  assert.ok(await js("(() => {const b=document.querySelector('.message-actions-toggle'),s=b.closest('.sender');return !!s && Math.abs(b.getBoundingClientRect().top-s.getBoundingClientRect().top)<44;})()"), 'Action belongs beside You, not in a footer');
+  assert.ok(await js(`(() => {const b=document.querySelector(${JSON.stringify(userActions)}),s=b.closest('.sender');return !!s && Math.abs(b.getBoundingClientRect().top-s.getBoundingClientRect().top)<44;})()`), 'Action belongs beside You, not in a footer');
   suggestionReply = JSON.stringify({ suggestions: suggestedFacts });
   await click('[data-suggest-memory]');
   await eventual("document.querySelectorAll('.memory-suggestion-select').length===3", 'Suggestion checklist did not load');
@@ -256,7 +258,7 @@ try {
 
   for (const width of [390, 320]) {
     await cdp('Emulation.setDeviceMetricsOverride', { width, height: 875, deviceScaleFactor: 1, mobile: true });
-    await click('.message-actions-toggle'); await click('[data-suggest-memory]');
+    await click(userActions); await click('[data-suggest-memory]');
     await eventual("document.querySelectorAll('.memory-suggestion-select').length===3", 'Phone suggestions did not load');
     assert.ok(await js('document.documentElement.scrollWidth<=innerWidth'), 'Suggestion sheet overflows ' + width);
     assert.ok(await js("(() => {const r=document.querySelector('#memory-suggestion-save').getBoundingClientRect();return r.bottom<=innerHeight && r.right<=innerWidth && r.height>=44;})()"), 'Phone save button must be visible and touch sized');
@@ -266,7 +268,7 @@ try {
     await eventual("!document.querySelector('#memory-suggestion-dialog').open", 'Escape did not close phone sheet');
   }
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
-  await click('.message-actions-toggle'); await click('[data-suggest-memory]');
+  await click(userActions); await click('[data-suggest-memory]');
   await eventual("document.querySelectorAll('.memory-suggestion-select').length===3", 'Checklist did not reload');
   const selectedFact = 'I prefer quiet trails and gardens.';
   const customFact = 'I prefer weekend activities close to home.';
@@ -286,7 +288,7 @@ try {
   pass('Desktop and narrow phone flows work; selected edits and custom text save explicitly, with verified Undo');
 
   suggestionReply = JSON.stringify({ suggestions: [] });
-  await click('.message-actions-toggle'); await click('[data-suggest-memory]');
+  await click(userActions); await click('[data-suggest-memory]');
   await eventual("/lasting/i.test(document.querySelector('#memory-suggestion-status').textContent)", 'Empty analysis did not finish');
   await setInput('#memory-suggestion-custom', fact.toUpperCase());
   await click('#memory-suggestion-save');
@@ -296,7 +298,7 @@ try {
 
   // Interleave a real second-tab-equivalent edit AFTER Undo's GET, BEFORE DELETE.
   suggestionReply = JSON.stringify({ suggestions: [suggestedFacts[0]] });
-  await click('.message-actions-toggle'); await click('[data-suggest-memory]');
+  await click(userActions); await click('[data-suggest-memory]');
   await eventual("document.querySelectorAll('.memory-suggestion-select').length===1", 'Race-case suggestion did not load');
   await click('.memory-suggestion-select'); await click('#memory-suggestion-save');
   await eventual("!document.querySelector('#memory-suggestion-dialog').open && !!document.querySelector('[data-memory-undo]')", 'Race-case memory save did not finish');
@@ -322,13 +324,13 @@ try {
   pass('Server-side Undo revision check preserves an edit interleaved after the initial read');
 
   suggestionReply = JSON.stringify({ suggestions: [] });
-  await click('.message-actions-toggle'); await click('[data-suggest-memory]');
+  await click(userActions); await click('[data-suggest-memory]');
   await eventual("/lasting|durable|clear/i.test(document.querySelector('#memory-suggestion-status').textContent)", 'Empty suggestion result needs meaningful guidance');
   assert.equal(await js("document.querySelectorAll('.memory-suggestion-select').length"), 0);
   await setInput('#memory-suggestion-custom', 'Keep this draft through retry.');
   await click('#memory-suggestion-cancel');
   suggestionReply = 'invalid JSON fixture result';
-  await click('.message-actions-toggle'); await click('[data-suggest-memory]');
+  await click(userActions); await click('[data-suggest-memory]');
   await eventual("!!document.querySelector('#memory-suggestion-error').textContent", 'Invalid provider reply should show an inline error');
   await setInput('#memory-suggestion-custom', 'Keep this draft through retry.');
   suggestionReply = JSON.stringify({ suggestions: [] });
@@ -339,7 +341,7 @@ try {
   assert.deepEqual((await memories()).entries, [saved]);
   suggestionReply = JSON.stringify({ suggestions: suggestedFacts }); suggestionDelay = 600;
   const callsBeforeDelayedAnalysis = requests.length;
-  await click('.message-actions-toggle'); await click('[data-suggest-memory]');
+  await click(userActions); await click('[data-suggest-memory]');
   await until(() => requests.length > callsBeforeDelayedAnalysis, 'Delayed suggestion request missing');
   await click('#new-chat');
   await pause(800);
@@ -416,7 +418,7 @@ try {
   assert.equal(rememberTrace.body.run.state, 'completed');
   assert.equal(rememberTrace.body.run.request, undefined, '/remember must not invent a provider request');
   assert.ok(rememberTrace.body.run.events.some(event => event.name === 'memory_save' && event.state === 'completed'), 'Remember trace lacks a completed actual memory-save event');
-  await click('.inspect-run[data-run-id="' + rememberID + '"]');
+  await inspectRunFromMenu(js, '.inspect-run[data-run-id="' + rememberID + '"]');
   await eventual("!document.querySelector('#run-inspector').hidden && document.querySelector('#run-events').textContent.includes('Explicit /remember command saved local user memory; no model request sent')", 'Run Inspector does not disclose the actual /remember execution');
   await screenshot('agent-memory-remember-inspector');
   await click('#run-close');

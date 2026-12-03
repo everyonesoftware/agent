@@ -80,9 +80,11 @@ const homePage = `<!doctype html>
     .memory-entry h3 { font-size: 12px; margin: 0 0 8px; }
     .memory-fact { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
     .message.user .sender { position: relative; gap: 4px; }
+    .message.assistant .sender { position: relative; }
     .message-actions-toggle { width: 44px; height: 44px; margin: -10px 0; flex: 0 0 44px; color: var(--muted); font-size: 20px; }
     .message-actions-toggle:hover { color: var(--accent); background: var(--field); }
     .message-action-menu { position: absolute; z-index: 15; top: calc(100% + 10px); right: 0; width: 210px; max-width: calc(100vw - 70px); padding: 5px; background: #252a27; border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 8px 24px #0005; }
+    .message.assistant .message-action-menu { left: 0; right: auto; width: 152px; }
     .message-action-menu button { display: block; width: 100%; min-height: 44px; padding: 9px; text-align: left; font-size: 12px; }
     .message-action-menu button:hover { background: var(--field); }
     #memory-suggestion-dialog { width: min(560px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: calc(100dvh - 40px); padding: 22px; overflow-y: auto; overflow-wrap: anywhere; color: #e1e6e2; background: #252a27; border: 1px solid var(--line); border-radius: 10px; }
@@ -293,9 +295,7 @@ const homePage = `<!doctype html>
     .hint { margin: 7px 0 0; color: var(--muted); font-size: 10px; text-align: center; }
     .chat-layout { display: flex; position: relative; flex: 1; min-height: 0; min-width: 0; }
     .chat-thread { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
-    .inspect-run { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; padding: 5px 0; min-height: 32px; font-size: 11px; color: var(--accent); }
-    .inspect-run:hover { text-decoration: underline; }
-    .inspect-run svg { width: 14px; height: 14px; flex: none; }
+
     .run-inspector { display: flex; flex-direction: column; flex: 0 0 430px; max-width: 44%; min-width: 0; min-height: 0; background: #1b1f1c; border-left: 1px solid #3c453f; }
     .run-heading { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 12px 17px 5px; }
     .run-heading > div { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
@@ -353,7 +353,7 @@ const homePage = `<!doctype html>
       .run-inspector { position: absolute; inset: 0; z-index: 8; max-width: none; width: 100%; border-left: 0; }
     }
     @media (max-width: 700px) {
-      .run-close, .run-tabs button, .run-inspector summary, .inspect-run, .run-event button { min-height: 44px; }
+      .run-close, .run-tabs button, .run-inspector summary, .run-event button { min-height: 44px; }
       .run-close { min-width: 44px; }
       .run-heading { padding: 8px 14px 4px; }
       .run-scroll { padding: 14px; }
@@ -1032,7 +1032,6 @@ const homePage = `<!doctype html>
         stopRunPolling();
         inspectedRun = ''; runSnapshot = null; runPanel.hidden = true;
         runCopyEnabled(false);
-        for (const button of messageList.querySelectorAll('.inspect-run')) button.setAttribute('aria-expanded', 'false');
         runOverlayState();
         runElement('events').replaceChildren(); runElement('messages').replaceChildren();
         for (const name of ['context-values','model-values','instructions','memory']) runElement(name).replaceChildren();
@@ -1178,7 +1177,6 @@ const homePage = `<!doctype html>
         closeRunInspector(false);
         inspectedRun = id; runOrigin = origin; runPolls = 0;
         runPanel.hidden = false;
-        origin.setAttribute('aria-expanded', 'true');
         runElement('state').textContent = 'Loading'; runElement('state').className = 'run-state';
         runElement('meta').textContent = id + ' · Read-only';
         runElement('tools').textContent = '';
@@ -1193,10 +1191,13 @@ const homePage = `<!doctype html>
         const button = runNode('button', 'Inspect run', 'inspect-run');
         button.type = 'button'; button.dataset.runId = id;
         button.setAttribute('aria-controls', 'run-inspector');
-        button.setAttribute('aria-expanded', String(id === inspectedRun));
-        button.addEventListener('click', () => id === inspectedRun ? closeRunInspector() : openRunInspector(id, button));
-        bubble.append(button);
-        if (id === inspectedRun) runOrigin = button;
+        const toggle = addMessageMenu(bubble.querySelector('.sender'), [button]);
+        button.addEventListener('click', () => {
+          closeMessageMenu();
+          if (id === inspectedRun) closeRunInspector();
+          else openRunInspector(id, toggle);
+        });
+        if (id === inspectedRun) runOrigin = toggle;
       }
       function newRunID() {
         if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
@@ -1227,7 +1228,7 @@ const homePage = `<!doctype html>
         }
       });
       document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && !runPanel.hidden && !document.querySelector('dialog[open]')) closeRunInspector();
+        if (event.key === 'Escape' && !messageMenu && !runPanel.hidden && !document.querySelector('dialog[open]')) closeRunInspector();
       });
       runOverlay.addEventListener('change', runOverlayState);
       document.addEventListener('visibilitychange', () => {
@@ -2381,6 +2382,22 @@ const homePage = `<!doctype html>
         if (messageMenuOrigin) { messageMenuOrigin.setAttribute('aria-expanded', 'false'); if (restore && messageMenuOrigin.isConnected) messageMenuOrigin.focus(); }
         messageMenu = null; messageMenuOrigin = null;
       }
+      function addMessageMenu(sender, items, beforeOpen) {
+        const toggle = runNode('button', '⋯', 'message-actions-toggle'); toggle.type = 'button';
+        toggle.setAttribute('aria-label', 'Message actions'); toggle.setAttribute('aria-haspopup', 'menu'); toggle.setAttribute('aria-expanded', 'false');
+        const menu = runNode('div', undefined, 'message-action-menu'); menu.hidden = true; menu.setAttribute('role', 'menu');
+        menu.id = 'message-actions-' + (++messageMenuSequence); toggle.setAttribute('aria-controls', menu.id);
+        for (const item of items) { item.setAttribute('role', 'menuitem'); item.tabIndex = -1; }
+        toggle.addEventListener('click', () => {
+          if (messageMenu === menu) { closeMessageMenu(true); return; }
+          closeMessageMenu(); beforeOpen?.();
+          messageMenu = menu; messageMenuOrigin = toggle; menu.hidden = false;
+          toggle.setAttribute('aria-expanded', 'true'); items[0].focus();
+        });
+        toggle.addEventListener('keydown', event => { if (event.key === 'ArrowDown') { event.preventDefault(); event.stopPropagation(); if (menu.hidden) toggle.click(); else items[0].focus(); } });
+        menu.append(...items); sender.append(toggle, menu);
+        return toggle;
+      }
       document.addEventListener('click', event => {
         if (messageMenu && !messageMenu.contains(event.target) && event.target !== messageMenuOrigin) closeMessageMenu();
       });
@@ -2392,7 +2409,7 @@ const homePage = `<!doctype html>
           const index = items.indexOf(document.activeElement);
           const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
           items[next]?.focus();
-        } else if (event.key === 'Tab') closeMessageMenu();
+        } else if (event.key === 'Tab') closeMessageMenu(true);
       });
       function closeMemorySuggestions(restore = true) {
         const origin = memorySuggestionState?.origin;
@@ -3170,6 +3187,7 @@ const homePage = `<!doctype html>
           historyError = '';
           conversationTitle.textContent = (result.conversation && result.conversation.title) || item.title || 'Conversation';
           conversation.length = 0;
+          closeMessageMenu();
           messageList.replaceChildren();
           input.value = '';
           for (const item of result.messages || []) { const bubble = addMessage(item.role, item.content); if (item.role === 'assistant') attachRun(bubble, item.run_id); conversation.push({ role: item.role, content: item.content }); }
@@ -3290,24 +3308,14 @@ const homePage = `<!doctype html>
         else text.textContent = content;
         bubble.append(sender, text);
         if (role === 'user') {
-          const toggle = runNode('button', '⋯', 'message-actions-toggle'); toggle.type = 'button';
-          toggle.setAttribute('aria-label', 'Message actions'); toggle.setAttribute('aria-haspopup', 'menu'); toggle.setAttribute('aria-expanded', 'false');
-          const menu = runNode('div', undefined, 'message-action-menu'); menu.hidden = true; menu.setAttribute('role', 'menu');
-          menu.id = 'message-actions-' + (++messageMenuSequence); toggle.setAttribute('aria-controls', menu.id);
-          const copy = runNode('button', 'Copy'); copy.type = 'button'; copy.setAttribute('role', 'menuitem');
-          const suggest = runNode('button', 'Suggest memories…'); suggest.type = 'button'; suggest.dataset.suggestMemory = ''; suggest.setAttribute('role', 'menuitem');
+          const copy = runNode('button', 'Copy'); copy.type = 'button';
+          const suggest = runNode('button', 'Suggest memories…'); suggest.type = 'button'; suggest.dataset.suggestMemory = '';
+          const toggle = addMessageMenu(sender, [copy, suggest], () => { suggest.disabled = researchFlow || memorySuggestionBusy; });
           copy.addEventListener('click', async () => {
-            try { await navigator.clipboard.writeText(content); closeMessageMenu(true); }
+            try { await navigator.clipboard.writeText(content); if (messageMenuOrigin === toggle) closeMessageMenu(true); }
             catch (_) { copy.textContent = 'Copy failed — try again'; }
           });
           suggest.addEventListener('click', () => { closeMessageMenu(); openMemorySuggestions(content, toggle, bubble); });
-          toggle.addEventListener('click', () => {
-            if (messageMenu === menu) { closeMessageMenu(true); return; }
-            closeMessageMenu(); messageMenu = menu; messageMenuOrigin = toggle; menu.hidden = false;
-            suggest.disabled = researchFlow || memorySuggestionBusy; toggle.setAttribute('aria-expanded', 'true'); copy.focus();
-          });
-          toggle.addEventListener('keydown', event => { if (event.key === 'ArrowDown') { event.preventDefault(); if (menu.hidden) toggle.click(); else copy.focus(); } });
-          menu.append(copy, suggest); sender.append(toggle, menu);
         }
         messageList.appendChild(bubble);
         messageList.scrollTop = messageList.scrollHeight;
@@ -3915,6 +3923,7 @@ const homePage = `<!doctype html>
             requestError.action = result.action;
             throw requestError;
           }
+          if (thinking.contains(messageMenuOrigin)) closeMessageMenu();
           thinking.remove();
           conversationId = result.conversation_id || conversationId;
           if (conversationTitle.textContent === 'New conversation') conversationTitle.textContent = content.slice(0, 80);
@@ -3927,6 +3936,7 @@ const homePage = `<!doctype html>
           if (researchExecution?.controlPromise) await researchExecution.controlPromise;
           if (researchExecution) finishResearchExecution(researchExecution);
           if (version !== conversationVersion) return;
+          if (thinking.contains(messageMenuOrigin)) closeMessageMenu();
           thinking.remove();
           if (researchExecution?.terminal) {
             attachRun(addMessage('assistant', researchExecution.terminal), runID);
@@ -3965,6 +3975,7 @@ const homePage = `<!doctype html>
         renderConversations();
         setSidebar(false, false);
         input.value = '';
+        closeMessageMenu();
         messageList.replaceChildren();
         const welcome = document.createElement('div');
         welcome.className = 'welcome';

@@ -3,6 +3,7 @@
 // All API data is confined to this local test server, never production storage.
 import assert from 'node:assert/strict';
 import { spawnTestBrowser, waitForTestBrowser, stopTestBrowser } from './browser-launcher.mjs';
+import { inspectRunFromMenu } from './inspect-run-menu.mjs';
 import { existsSync } from 'node:fs';
 import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -434,7 +435,7 @@ try {
   await done();
   assert.deepEqual(searchWrites().map(c=>c.payload),[{id:'task-1-query',scope:'session'}]);
   ok(await js("!document.querySelector('#messages').textContent.includes('Allowed ·')"), 'Completion has no routine approval receipt');
-  await js("Array.from(document.querySelectorAll('.inspect-run')).at(-1).click()");
+  await inspectRunFromMenu(js, '.inspect-run', -1);
   await expectEventually("document.querySelector('#run-state').textContent==='Completed'", 'Research inspector missing');
   await click('#run-tab-context');
   ok(await js("document.querySelector('#run-context-values').textContent.includes('web_search') && !document.querySelector('#run-context-values').textContent.includes('[object Object]')"), 'Research inspector names structured tools');
@@ -493,7 +494,7 @@ try {
   assert.equal(searchWrites().length,3,'A model answer that needs no search does not request approval');
   assert.equal(await js('window.sawConsent'),false);
   assert.equal(await js("document.querySelectorAll('#messages .message.assistant').length"),++responseCount);
-  await js("Array.from(document.querySelectorAll('.inspect-run')).at(-1).click()");
+  await inspectRunFromMenu(js, '.inspect-run', -1);
   await expectEventually("document.querySelector('#run-events').textContent.includes('Optional search available')", 'Configured no-tool trace distinguishes availability from actual search');
   assert.equal(await js("/permission approved|Public-web tool call/i.test(document.querySelector('#run-events').textContent)"),false);
   await click('#run-close');

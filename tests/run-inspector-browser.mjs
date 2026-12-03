@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { spawnTestBrowser, waitForTestBrowser, stopTestBrowser } from './browser-launcher.mjs';
+import { inspectRunFromMenu } from './inspect-run-menu.mjs';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -111,7 +112,7 @@ try {
   await eventual("document.querySelector('#model-select')?.value==='fixture-model' && !document.querySelector('#chat-app').hidden",'Authenticated model selection missing');
   await js("(() => {document.querySelector('#message-input').value='Explain the supplied current date and your available capabilities.';document.querySelector('#chat-form').requestSubmit();})()");
   await until(()=>releaseProvider,'Provider request missing');
-  await click('.inspect-run');
+  await inspectRunFromMenu(js);
   await eventual("document.querySelector('#run-state').textContent==='Running'",'Real running trace missing');
   const runID=await js("document.querySelector('.inspect-run').dataset.runId");
   assert.match(runID,/^[a-f0-9-]{36}$/);
@@ -150,7 +151,7 @@ try {
   await eventual("document.querySelector('#conversation-list .session')",'Persistent conversation missing after server restart');
   await click('#conversation-list .session');
   await eventual("!!document.querySelector('.inspect-run')",'Persistent run association missing after restart');
-  await click('.inspect-run');
+  await inspectRunFromMenu(js);
   await eventual("document.querySelector('#run-state').textContent==='Completed'",'Persistent completed trace missing after restart');
   await click('#run-tab-timeline');
   await screenshot('agent-inspector-real-desktop');
@@ -166,7 +167,7 @@ try {
   await until(()=>releaseProvider,'Failing provider request missing');
   releaseProvider(); releaseProvider=null;
   await eventual("document.querySelector('#notice').classList.contains('error') && !document.querySelector('#send-button').disabled",'Provider failure missing');
-  await js("Array.from(document.querySelectorAll('.inspect-run')).at(-1).click()");
+  await inspectRunFromMenu(js, '.inspect-run', -1);
   await eventual("document.querySelector('#run-state').textContent==='Failed'",'Real failure trace missing');
   const failedID=await js("Array.from(document.querySelectorAll('.inspect-run')).at(-1).dataset.runId");
   const failed=await js(`(await fetch('/api/runs/'+${JSON.stringify(failedID)})).json()`);
