@@ -44,8 +44,41 @@ test('discovery downloads bytes, resolves real tags and retains original URL; in
   files.set('Agent-android.apk',Buffer.from('bad'));
   assert.throws(()=>discover(remote),/bytes/);
 });
+test('versioned Android downloads preserve the installed updater alias and require matching bytes',()=>{
+  const {files,release,remote}=remoteFixture();
+  const name='Agent-android-0.1.7.apk', legacy='Agent-android.apk', metadata='agent-android-release.json';
+  const apk=files.get(legacy);
+  files.set(name,apk);
+  files.set(name+'.sha256',Buffer.from(`${hash(apk)}  ${name}\n`));
+  files.set(metadata,Buffer.from(JSON.stringify({...JSON.parse(files.get(metadata)),downloadApk:name})));
+  release.assets=[...files].map(([name,data],i)=>({id:i+1,name,size:data.length,state:'uploaded',browser_download_url:`https://github.com/test/agent/releases/download/v0.1.7/${name}`}));
+  const info=discover(remote).android;
+  assert.equal(info.manifest.apk.name,legacy);
+  assert.equal(info.url,`https://github.com/test/agent/releases/download/v0.1.7/${name}`);
+  assert.equal(info.checksum,info.url+'.sha256');
+  files.set(name,Buffer.alloc(apk.length));
+  assert.throws(()=>discover(remote),/Artifact bytes mismatch/);
+  release.assets=release.assets.filter(asset=>asset.name!==name);
+  assert.throws(()=>discover(remote),/Incomplete\/invalid publication asset/);
+});
+test('Windows discovery accepts a versioned installer without a fixed-name alias',()=>{
+  const {release,remote}=remoteFixture();
+  const files=windowsFixture({commit,count:7});
+  const legacy='AgentWindows-win-x64-Setup.exe', name='AgentWindows-0.1.7-win-x64-Setup.exe', metadata='agent-windows-release.json';
+  const setup=files.get(legacy), manifest=JSON.parse(files.get(metadata));
+  files.delete(legacy); files.delete(legacy+'.sha256');
+  files.set(name,setup); files.set(name+'.sha256',Buffer.from(`${hash(setup)}  ${name}\n`));
+  files.set(metadata,Buffer.from(JSON.stringify({...manifest,installer:{...manifest.installer,name}})));
+  release.assets=[...files].map(([name,data],i)=>({id:i+1,name,size:data.length,state:'uploaded',browser_download_url:`https://github.com/test/agent/releases/download/v0.1.7/${name}`}));
+  remote.bytes=a=>files.get(a.name);
+  assert.equal(discover(remote).windows.url,`https://github.com/test/agent/releases/download/v0.1.7/${name}`);
+  files.set(metadata,Buffer.from(JSON.stringify({...manifest,installer:{...manifest.installer,name:'AgentWindows-0.1.9-win-x64-Setup.exe'}})));
+  release.assets.find(a=>a.name===metadata).size=files.get(metadata).length;
+  assert.throws(()=>discover(remote),/Invalid artifact metadata/);
+});
 for(const [platform,assets] of [
   ['android',['Agent-android.apk']],
+  ['android',['Agent-android-0.1.8.apk']],
   ['windows',['AgentWindows-win-x64-Setup.exe']],
   ['windows',['releases.win-x64.json']],
   ['windows',['AgentWindows-0.1.8-win-x64-full.nupkg']],
@@ -55,6 +88,18 @@ for(const [platform,assets] of [
   remote.list=()=>[release,newer];
   assert.throws(()=>discover(remote),/Incomplete\/invalid publication asset/);
 });
+for(const [platform,fixture,installer] of [
+  ['android',androidFixture,'Agent-android-0.1.7.apk'],
+  ['windows',()=>windowsFixture({commit,count:7}),'AgentWindows-0.1.7-win-x64-Setup.exe'],
+]) for(const name of [installer,installer+'.sha256',installer.replace('0.1.7','0.1.6')]) {
+  test(`legacy ${platform} discovery rejects the undeclared ${name}`,()=>{
+    const {release,remote}=remoteFixture(), files=fixture();
+    files.set(name,Buffer.from('unexpected versioned asset'));
+    release.assets=[...files].map(([name,data],i)=>({id:i+1,name,size:data.length,state:'uploaded',browser_download_url:`https://github.com/test/agent/releases/download/v0.1.7/${name}`}));
+    remote.bytes=a=>files.get(a.name);
+    assert.throws(()=>discover(remote),/Untracked versioned/);
+  });
+}
 test('discovery retains the original platform publication when newer releases have no platform assets',()=>{
   const {release,remote}=remoteFixture();
   remote.list=()=>[release,{...release,id:2,tag_name:'v0.1.8',assets:[{name:'notes.txt'}]}];

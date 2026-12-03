@@ -5,11 +5,14 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 
 namespace Agent.App;
 
 public sealed partial class MainWindow
 {
+    private Action? dismissUsageHistory;
+
     private async Task ShowUsageHistoryAsync(bool research)
     {
         var c = Need();
@@ -43,27 +46,29 @@ public sealed partial class MainWindow
         var info = new Expander { Header = "Forecast details", Content = detailContent, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Visibility = Visibility.Collapsed };
         var body = new StackPanel { Spacing = 10, Padding = new Thickness(0, 0, 8, 0), Children = { display, info } };
         var scroller = new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        var content = new StackPanel { Spacing = 16, Children = { header, scroller } };
-        var dialog = new ContentDialog
+        var content = new StackPanel { Spacing = 16, TabFocusNavigation = KeyboardNavigationMode.Cycle, Children = { header, scroller } };
+        // Keep the history surface below the native drag region, rather than in a root-level modal popup.
+        const double panelPadding = 24;
+        var panel = new Border
         {
-            XamlRoot = root.XamlRoot, RequestedTheme = ElementTheme.Dark, Background = UsageHistoryPlot.Panel,
-            BorderBrush = UsageHistoryPlot.Rule, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Content = content
+            Background = UsageHistoryPlot.Panel, BorderBrush = UsageHistoryPlot.Rule, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10), Padding = new Thickness(panelPadding), MaxWidth = 944,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = content
         };
-        AutomationProperties.SetName(dialog, title);
-        dialog.Resources["ContentDialogMaxWidth"] = 944d;
-        dialog.Resources["ContentDialogMinWidth"] = 0d;
+        AutomationProperties.SetName(panel, title);
         void Resize()
         {
-            content.Width = Math.Clamp(root.ActualWidth - 104, 0, 896);
-            bool compact = content.Width < 390;
+            panel.Width = Math.Clamp(root.ActualWidth - 56, 0, panel.MaxWidth);
+            bool compact = panel.Width - 2 * (panelPadding + 1) < 390;
             Grid.SetRow(range, compact ? 1 : 0);
             Grid.SetColumn(range, compact ? 0 : 1);
             scroller.MaxHeight = Math.Clamp(root.ActualHeight - (compact ? 194 : 146), 0, 660);
         }
         Resize();
         SizeChangedEventHandler resize = (_, _) => Resize();
-        close.Click += (_, _) => dialog.Hide();
-        dialog.Opened += (_, _) => range.Focus(FocusState.Programmatic);
+        var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Dismiss() => dismissed.TrySetResult();
+        close.Click += (_, _) => Dismiss();
         content.KeyDown += (_, e) =>
         {
             if (e.Handled || e.Key != Windows.System.VirtualKey.Escape) return;
@@ -74,7 +79,7 @@ public sealed partial class MainWindow
                 info.IsExpanded = false;
                 info.Focus(FocusState.Keyboard);
             }
-            else dialog.Hide();
+            else Dismiss();
         };
 
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(accountLifetime.Token);
@@ -85,7 +90,7 @@ public sealed partial class MainWindow
         JsonNode? lastResult = null;
         var timer = DispatcherQueue.CreateTimer();
         timer.Interval = TimeSpan.FromMinutes(1);
-        bool OwnsDialog() => open && IsCurrentSession(c, epoch) && (research || activeProfile == profile);
+        bool OwnsDialog() => open && !dismissed.Task.IsCompleted && IsCurrentSession(c, epoch) && (research || activeProfile == profile);
         async Task Read(bool refresh = false)
         {
             if (!OwnsDialog()) return;
@@ -173,14 +178,24 @@ public sealed partial class MainWindow
             await Read();
         };
         timer.Tick += async (_, _) => { if (pending is null) await Read(refresh: true); };
-        dialog.Opened += async (_, _) =>
+        content.Loaded += (_, _) =>
         {
-            timer.Start();
-            await Read();
+            if (OwnsDialog()) range.Focus(FocusState.Programmatic);
         };
-        currentDialog = dialog;
+        var overlay = C<Grid>("UsageHistoryOverlay");
+        var shellContent = C<ContentControl>("ShellContent");
+        var launcher = C<Button>(research ? "ResearchHistory" : "UsageHistory");
+        dismissUsageHistory = Dismiss;
         root.SizeChanged += resize;
-        try { await dialog.ShowAsync(); }
+        try
+        {
+            overlay.Children.Add(panel);
+            shellContent.IsEnabled = false;
+            overlay.Visibility = Visibility.Visible;
+            timer.Start();
+            _ = Read();
+            await dismissed.Task;
+        }
         finally
         {
             open = false;
@@ -188,7 +203,11 @@ public sealed partial class MainWindow
             timer.Stop();
             lifetime.Cancel();
             root.SizeChanged -= resize;
-            if (currentDialog == dialog) currentDialog = null;
+            overlay.Visibility = Visibility.Collapsed;
+            overlay.Children.Remove(panel);
+            shellContent.IsEnabled = true;
+            dismissUsageHistory = null;
+            if (IsCurrentSession(c, epoch)) launcher.Focus(FocusState.Programmatic);
         }
     }
 

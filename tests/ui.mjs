@@ -1091,6 +1091,7 @@ try {
   ok(await js("!!document.querySelector('#conversation-list [aria-current=\"true\"]')"), 'Newly saved chat is selected in session history');
   await cdp('Page.reload');
   await expectEventually("document.querySelector('#model-select').value==='test-two'", 'Model preference missing after reload');
+  await expectEventually("Array.from(document.querySelectorAll('#conversation-list .session')).some(button=>!button.disabled && button.textContent.includes('A test conversation'))", 'Saved conversation missing after reload');
   await session('A test conversation');
   await expectEventually("document.querySelector('#messages').textContent.includes('A real UI response')", 'Saved messages missing after reload');
   ok(await js("document.querySelector('.message.assistant strong')?.textContent==='two evenings'"), 'Formatting survives loading the saved original Markdown after reload');

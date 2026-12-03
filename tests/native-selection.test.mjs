@@ -13,6 +13,7 @@ test('real Git publication baselines retain Android after README/control-plane e
   try {
     git('init','-q'); const baseline = commit('apps/android/app.kt','one');
     commit('apps/windows/app.cs','unpublished'); commit('scripts/current-downloads.mjs','control'); commit('README.md','docs');
+    commit('tests/ui.mjs','browser fixture only');
     assert.equal(decide({root,platform:'android',baseline}).build,false);
     assert.equal(decide({root,platform:'windows',baseline}).build,true);
     assert.equal(decide({root,platform:'container',baseline}).build,false);

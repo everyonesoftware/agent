@@ -74,7 +74,7 @@ public sealed partial class MainWindow:Window
         C<ToggleSwitch>("MemoryEnabled").Toggled+=async(_,_)=>{if(!rendering&&!busy)await GuardAsync(async()=>{accountView.Require(SettingsSection.Memory);await Need().PutAsync("/api/memory-settings",new{enabled=C<ToggleSwitch>("MemoryEnabled").IsOn},accountLifetime.Token);await RefreshMemoryAsync();});};
         Hook("AddMemory",()=>EditMemoryAsync(null));Hook("ExportMemory",ExportMemoryAsync);Hook("ResetPassword",ResetPasswordAsync);
         Hook("SignOut",SignOutAsync);Hook("ChangeServer",ChangeServerAsync);Hook("TestConnection",async()=>{await Need().GetAsync("/api/auth/me",accountLifetime.Token);Notify("Connected to your Agent server.",false);});
-        Closed+=(_,_)=>{closed=true;accountLifetime.Cancel();request?.Cancel();client?.Dispose();updates.Dispose();};
+        Closed+=(_,_)=>{closed=true;dismissUsageHistory?.Invoke();accountLifetime.Cancel();request?.Cancel();client?.Dispose();updates.Dispose();};
         root.Loaded+=async(_,_)=>await GuardAsync(RestoreAsync);
     }
     internal Task CheckOnStartupAsync()=>updates.CheckOnStartupAsync();
@@ -111,7 +111,7 @@ public sealed partial class MainWindow:Window
     private void ResetAccountView()
     {
         accountEpoch++;accountLifetime.Cancel();accountLifetime.Dispose();accountLifetime=new();request?.Cancel();
-        currentDialog?.Hide();currentDialog=null;chat.Reset();device=usage=researchSettings=null;activeProfile=connectionId="";
+        dismissUsageHistory?.Invoke();currentDialog?.Hide();currentDialog=null;chat.Reset();device=usage=researchSettings=null;activeProfile=connectionId="";
         ClearSearchConsent();
         ClearSearchPermissions();
         rendering=true;

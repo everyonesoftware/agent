@@ -6,10 +6,10 @@ Native WinUI 3 runtime-XAML client (`Agent.App`, executable `Agent.exe`), shared
 
 ```powershell
 ./scripts/windows-build.ps1 -OutputDirectory dist/windows -Version 0.1.N -Commit <40-character-SHA>
-./scripts/test-windows-installer.ps1 -InstallerPath dist/windows/AgentWindows-win-x64-Setup.exe -EvidenceDirectory dist/windows-smoke
+./scripts/test-windows-installer.ps1 -InstallerPath dist/windows/AgentWindows-0.1.N-win-x64-Setup.exe -EvidenceDirectory dist/windows-smoke
 ```
 
-Build requires native Windows, full clean Git history, .NET 10 SDK and unsigned distribution acknowledgement inherent in this script. Outputs directly in OutputDirectory: `AgentWindows-win-x64-Setup.exe`, `.exe.sha256`, `AgentWindows-0.1.N-win-x64-full.nupkg`, `releases.win-x64.json`, optional pinned-vpk-generated `RELEASES-win-x64`, and `agent-windows-release.json`. Intermediate publish/test files live in a unique system-temporary directory outside OutputDirectory and must not be release attachments. All release payload checks fail closed on missing native WinUI, Windows App Runtime, .NET runtime or merged PRI.
+Build requires native Windows, full clean Git history, .NET 10 SDK and unsigned distribution acknowledgement inherent in this script. Outputs directly in OutputDirectory: `AgentWindows-0.1.N-win-x64-Setup.exe`, `.exe.sha256`, `AgentWindows-0.1.N-win-x64-full.nupkg`, `releases.win-x64.json`, optional pinned-vpk-generated `RELEASES-win-x64`, and `agent-windows-release.json`. Intermediate publish/test files live in a unique system-temporary directory outside OutputDirectory and must not be release attachments. All release payload checks fail closed on missing native WinUI, Windows App Runtime, .NET runtime or merged PRI.
 
 ## Local compile gates (not release artifacts)
 

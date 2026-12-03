@@ -136,10 +136,14 @@ try {
     $packagePath = Join-Path $packed $packageName
     Assert-Package $packagePath $publish
     Assert-Feed (Join-Path $packed 'releases.win-x64.json') $packagePath
-    $installer = Artifact (Join-Path $packed 'AgentWindows-win-x64-Setup.exe')
     $package = Artifact $packagePath
     $null = New-Item -ItemType Directory -Path $output -Force
-    foreach ($name in @($installer.name,$package.name,'releases.win-x64.json')) { Copy-Item -LiteralPath (Join-Path $packed $name) -Destination (Join-Path $output $name) }
+    $rawInstaller = Join-Path $packed 'AgentWindows-win-x64-Setup.exe'
+    $installerPath = Join-Path $output "AgentWindows-$Version-win-x64-Setup.exe"
+    Copy-Item -LiteralPath $rawInstaller -Destination $installerPath
+    $installer = Artifact $installerPath
+    if ($installer.sha256 -cne (Artifact $rawInstaller).sha256) { throw 'Staged installer byte mismatch' }
+    foreach ($name in @($package.name,'releases.win-x64.json')) { Copy-Item -LiteralPath (Join-Path $packed $name) -Destination (Join-Path $output $name) }
     if (Test-Path -LiteralPath (Join-Path $packed 'RELEASES-win-x64')) { Copy-Item -LiteralPath (Join-Path $packed 'RELEASES-win-x64') -Destination $output }
     [IO.File]::WriteAllText((Join-Path $output ($installer.name+'.sha256')),($installer.sha256+'  '+$installer.name+"`n"))
     $manifest = [ordered]@{schemaVersion=1;platform='windows';version=$Version;versionCode=[int]$Version.Split('.')[2];commit=$Commit;installer=$installer;package=$package}

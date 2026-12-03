@@ -278,6 +278,7 @@ jobs:
           printf '%s' "$AGENT_KEYSTORE_BASE64" | base64 --decode > "$AGENT_KEYSTORE_PATH"
           bash apps/android/gradlew -p apps/android "-PagentCommitCount=$COMMIT_COUNT" :app:assembleRelease --no-daemon
           node scripts/native-release.mjs package-android --apk apps/android/app/build/outputs/apk/release/app-release.apk --apksigner "$ANDROID_HOME/build-tools/36.0.0/apksigner" --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" --directory dist/android
+          test -s "dist/android/Agent-android-0.1.$COMMIT_COUNT.apk"
       - name: Retain signed Android publication
         uses: actions/upload-artifact@v7
         with:
@@ -312,7 +313,9 @@ jobs:
         run: node scripts/native-release.mjs verify --directory dist
       - name: Install and launch the packaged native app
         timeout-minutes: 6
-        run: ./scripts/test-windows-installer.ps1 -InstallerPath dist/windows/AgentWindows-win-x64-Setup.exe -EvidenceDirectory dist/windows-smoke
+        env:
+          NATIVE_VERSION: 0.1.${{ needs.verify.outputs.version }}
+        run: ./scripts/test-windows-installer.ps1 -InstallerPath "dist/windows/AgentWindows-${env:NATIVE_VERSION}-win-x64-Setup.exe" -EvidenceDirectory dist/windows-smoke
       - name: Retain Windows smoke evidence
         if: always()
         uses: actions/upload-artifact@v7

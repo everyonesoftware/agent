@@ -12,8 +12,19 @@ test('both usage dialogs show the native chart and summary instead of a raw obse
     assert.ok(dialog.includes(copy), copy);
   }
   assert.doesNotMatch(dialog, /TakeLast\(200\)|Recorded observations · local time/);
-  assert.match(dialog, /ContentDialogMaxWidth/);
+  assert.match(dialog, /MaxWidth = 944/);
   assert.match(dialog, /windows\.Items\.Count > 1 \? Visibility\.Visible : Visibility\.Collapsed/);
+});
+
+test('usage history blocks the workspace without covering the native title bar', () => {
+  const shell = read('Shell.xaml');
+  assert.match(shell, /<Border x:Name="TitleBar"[^>]*>.*<\/Border>\s*<ContentControl x:Name="ShellContent" Grid.Row="1"/);
+  assert.match(shell, /<\/ContentControl>\s*<Grid x:Name="UsageHistoryOverlay" Grid.Row="1" Visibility="Collapsed" Background="#[\dA-F]+"\s*\/>\s*<\/Grid>/);
+  assert.match(read('MainWindow.cs'), /SetTitleBar\(C<Border>\("TitleBar"\)\)/);
+  assert.doesNotMatch(dialog, /new ContentDialog|\.ShowAsync\(/);
+  assert.match(dialog, /shellContent\.IsEnabled = false;[\s\S]*overlay\.Visibility = Visibility\.Visible;/);
+  assert.match(dialog, /TabFocusNavigation = KeyboardNavigationMode\.Cycle/);
+  assert.match(dialog, /overlay\.Visibility = Visibility\.Collapsed;[\s\S]*shellContent\.IsEnabled = true;[\s\S]*launcher\.Focus\(/);
 });
 
 test('history range opens below a persistent header button', () => {
@@ -37,10 +48,14 @@ test('range menu keeps the three choices and updates the button and request on s
 
 test('range reads are account-scoped and closing the chart cancels pending work', () => {
   assert.match(dialog, /CreateLinkedTokenSource\(accountLifetime.Token\)/);
-  assert.match(dialog, /open && IsCurrentSession\(c, epoch\) && \(research \|\| activeProfile == profile\)/);
+  assert.match(dialog, /open && !dismissed\.Task\.IsCompleted && IsCurrentSession\(c, epoch\) && \(research \|\| activeProfile == profile\)/);
   assert.match(dialog, /requestRevision == revision/);
   assert.match(dialog, /finally[\s\S]*lifetime\.Cancel\(\)/);
-  assert.match(dialog, /root\.SizeChanged -=/);
+  assert.match(dialog, /root\.SizeChanged -= resize/);
+  assert.match(dialog, /overlay\.Children\.Remove\(panel\)/);
+  const window = read('MainWindow.cs');
+  assert.match(window, /Closed\s*\+=.*dismissUsageHistory\?\.Invoke\(\)/);
+  assert.match(window, /private void ResetAccountView\(\)\s*\{\s*accountEpoch\+\+;[^\r\n]*\s*dismissUsageHistory\?\.Invoke\(\)/);
 });
 
 test('plot distinguishes history, reset markers and predictions with keyboard and pointer inspection', () => {
