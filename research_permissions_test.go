@@ -36,6 +36,22 @@ func TestSearchPermissionScopes(t *testing.T) {
 		}
 		prompt := body.Messages[1].Content
 		if prompt == "context to keep" {
+			instructions := body.Messages[0].Content
+			if !strings.Contains(instructions, "use an available tool that can verify them before answering") || strings.Contains(instructions, "web_search") {
+				t.Error("core instructions must require verification without naming a specific tool")
+			}
+			var tools []struct {
+				Function struct{ Name, Description string }
+			}
+			if err := json.Unmarshal(body.Tools, &tools); err != nil || len(tools) != 1 || tools[0].Function.Name != "web_search" {
+				t.Errorf("expected only the search tool: %s", body.Tools)
+			} else {
+				for _, guidance := range []string{"explicitly asks you to search the web", "current public facts", "before answering", "Agent checks permission", "Never include private information"} {
+					if !strings.Contains(tools[0].Function.Description, guidance) {
+						t.Errorf("search tool description lacks %q", guidance)
+					}
+				}
+			}
 			if len(body.Messages) != 4 || body.Messages[2].Role != "assistant" || body.Messages[3].Content != "answer without search" || !strings.Contains(string(body.Tools), `"web_search"`) {
 				t.Errorf("ordinary context or search tool missing: %+v", body.Messages)
 			}

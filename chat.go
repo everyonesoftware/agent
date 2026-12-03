@@ -115,7 +115,7 @@ func chatHandlerWithResearch(provider modelProvider, accounts *accountStore, res
 		messages := append([]chatMessage{{Role: "system", Content: instructionsAt(now)}}, request.Messages...)
 		automaticSearch := task != nil && task.automatic
 		if automaticSearch {
-			messages[0].Content = automaticSearchInstructions(now)
+			messages[0].Content = toolEnabledChatInstructions(now)
 		}
 		var memory *MemorySnapshot
 		if accounts != nil && (task == nil || automaticSearch) && !remember {
