@@ -247,6 +247,11 @@ const homePage = `<!doctype html>
     .message-text pre { max-width: 100%; overflow-x: auto; padding: 14px 16px; margin: 16px 0; border: 1px solid var(--line); border-radius: 6px; background: #181b1a; white-space: pre; overflow-wrap: normal; }
     .message-text pre code { padding: 0; border-radius: 0; }
     .message-text blockquote { margin: 16px 0; padding: 0 16px; border-left: 2px solid #56645a; color: var(--muted); white-space: pre-wrap; }
+    .message-table-scroll { max-width: 100%; overflow-x: auto; margin: 16px 0; border: 1px solid var(--line); border-radius: 6px; }
+    .message-table-scroll table { width: 100%; border-collapse: collapse; line-height: 1.55; }
+    .message-table-scroll th, .message-table-scroll td { min-width: 8.5rem; padding: 8px 12px; vertical-align: top; text-align: start; }
+    .message-table-scroll th { color: #eef2ee; background: #262b28; font-weight: 600; }
+    .message-table-scroll tbody tr { border-top: 1px solid var(--line); }
     .message-text > :first-child { margin-top: 0; }
     .message-text > :last-child { margin-bottom: 0; }
 
@@ -3240,6 +3245,72 @@ const homePage = `<!doctype html>
         parent.append(document.createTextNode(value.slice(offset)));
       }
 
+      function splitMessageTableRow(line) {
+        line = line.trim();
+        const cells = [''];
+        let offset = 0;
+        let trailingPipe = false;
+        for (const match of line.matchAll(/\\[\\|]|\|/g)) {
+          cells[cells.length - 1] += line.slice(offset, match.index);
+          offset = match.index + match[0].length;
+          if (match[0] === '|') {
+            cells.push('');
+            trailingPipe = offset === line.length;
+          } else {
+            cells[cells.length - 1] += match[0] === '\\|' ? '|' : match[0];
+            trailingPipe = false;
+          }
+        }
+        if (cells.length === 1) return null;
+        cells[cells.length - 1] += line.slice(offset);
+        if (line.startsWith('|')) cells.shift();
+        if (trailingPipe) cells.pop();
+        return cells.map(cell => cell.trim());
+      }
+
+      function appendMessageTable(parent, lines, start, blockStart) {
+        if (start + 1 >= lines.length || !/^\s*[:|\-]/.test(lines[start + 1])) return start;
+        const delimiters = splitMessageTableRow(lines[start + 1]);
+        if (!delimiters?.length || !delimiters.every(cell => /^:?-+:?$/.test(cell))) return start;
+        const headings = splitMessageTableRow(lines[start]);
+        // Leave exceptionally wide tables as text rather than expanding each row into many cells.
+        if (headings?.length !== delimiters.length || headings.length > 32) return start;
+
+        const scroller = document.createElement('div');
+        scroller.className = 'message-table-scroll';
+        scroller.tabIndex = 0;
+        scroller.setAttribute('role', 'region');
+        scroller.setAttribute('aria-label', 'Response table');
+        const table = document.createElement('table');
+        const head = document.createElement('thead');
+        const body = document.createElement('tbody');
+        const appendRow = (section, cells, header) => {
+          const row = document.createElement('tr');
+          delimiters.forEach((delimiter, index) => {
+            const cell = document.createElement(header ? 'th' : 'td');
+            if (header) cell.scope = 'col';
+            if (delimiter.endsWith(':')) cell.style.textAlign = delimiter.startsWith(':') ? 'center' : 'right';
+            else if (delimiter.startsWith(':')) cell.style.textAlign = 'left';
+            appendMessageInline(cell, cells[index] ?? '');
+            row.append(cell);
+          });
+          section.append(row);
+        };
+        appendRow(head, headings, true);
+        table.append(head);
+        let i = start + 2;
+        // Require explicit pipe rows so adjacent prose is never consumed as table data.
+        for (; i < lines.length && !blockStart(lines[i]); i++) {
+          const cells = splitMessageTableRow(lines[i]);
+          if (!cells?.length) break;
+          appendRow(body, cells, false);
+        }
+        if (body.firstChild) table.append(body);
+        scroller.append(table);
+        parent.append(scroller);
+        return i;
+      }
+
       function renderMessageText(parent, content) {
         const lines = content.replace(/\r\n?/g, '\n').split('\n');
         const blockStart = line => /^(?:\x60{3,}|~{3,}|#{1,6}\s|\s*[-+*]\s|\s*\d+[.)]\s|>\s?)/.test(line);
@@ -3283,6 +3354,10 @@ const homePage = `<!doctype html>
               list.append(li); i++;
             }
             parent.append(list); continue;
+          }
+          if (!blockStart(line)) {
+            const next = appendMessageTable(parent, lines, i, blockStart);
+            if (next !== i) { i = next; continue; }
           }
           const quote = /^>\s?/.test(line);
           const body = [];

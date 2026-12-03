@@ -248,7 +248,13 @@ const server = createServer(async (req, res) => {
     if (chatFailure) { json(429, { error: 'Test plan allowance reached.', action: chatErrorAction, run_id:payload.run_id }); return; }
     const id = payload.conversation_id || 'created';
     const message = payload.messages.at(-1);
-    const reply = 'A real UI response from the isolated test fixture.\n\n## A formatted reply\n\nKeep **two evenings** open.';
+    const reply = 'A real UI response from the isolated test fixture.\n\n## A formatted reply\n\nKeep **two evenings** open.\n\n'
+      + '| Goal | Source | Why start there |\n|---|---|---|\n'
+      + '| Use AI in everyday work | [Google AI Essentials](https://example.com/) | Beginner-friendly practice with prompting, productivity, and responsible use. |\n'
+      + '| Understand how AI works without coding | Elements of AI | A plain-language introduction to what AI can and can’t do. |\n'
+      + '| Build an app with an AI model | Hugging Face Learn | Hands-on courses for working with open-source tools. |\n'
+      + '| Learn machine learning from the ground up | Machine Learning Crash Course | Interactive exercises on core concepts like classification and evaluation. |\n'
+      + '| Train deep learning models in Python | fast.ai | A project-first course for people who already know some Python. |';
     history.set(id, [...(history.get(id) || []), message, { role: 'assistant', content: reply, run_id:payload.run_id }]);
     if (!conversations.some(item => item.id === id)) conversations.unshift({ id, title: message.content, updated_at: Math.floor(Date.now() / 1000) });
     json(200, { reply, conversation_id: id, run_id:payload.run_id }); return;
@@ -546,7 +552,13 @@ try {
   await viewport(1280,850);
   const plainHistory = history.get('one');
   const formattedAnswer = 'I’d keep the quiet palette and give the conversation a clearer rhythm.\n\n## Start with the reading experience\n\n- Keep **lines comfortably short**.\n- Render *formatting* and `inline code`.\n\n### Quiet the surrounding interface\n\n1. Use a short title.\n2. Keep the composer compact.\n\n> Prompts and answers should feel distinct.\n\n```js\nconst literal = "<img src=x onerror=alert(1)>";\n' + 'x'.repeat(500) + '\n```\n\n[Safe link](https://example.com/) [Unsafe link](javascript:alert) [Data link](data:text/html,evil)\n\n<script>window.unexpectedExecution=true</script>\n<img src=x onerror="window.unexpectedExecution=true">';
-  history.set('one', [{role:'user',content:'Please keep **my wording** literal.\n' + 'longword'.repeat(70)}, {role:'assistant',content:formattedAnswer}]);
+  const tableEdgeCases = '\n\nMetric | Value | Detail\n:--- | ---: | :---:\n'
+    + '`a\\|b` | **42** | <img src=x>\n'
+    + '| Short row | [Blocked](javascript:alert) |\n'
+    + 'This prose is not a row.\n\n'
+    + '| Too | many | headers |\n| --- | --- |\n| Leave | this literal |\n\n'
+    + '```text\n| Code | Sample |\n| --- | --- |\n```';
+  history.set('one', [{role:'user',content:'Please keep **my wording** literal.\n' + 'longword'.repeat(70)}, {role:'assistant',content:formattedAnswer + tableEdgeCases}]);
   await session('A quieter week');
   await expectEventually("!!document.querySelector('.message.assistant h2')", 'Assistant Markdown was not rendered');
   ok(await js(`(() => {
@@ -562,6 +574,20 @@ try {
       && document.querySelector('.message.user .message-text').textContent.includes('**my wording**')
       && !document.querySelector('.message.user strong');
   })()`), 'Assistant formatting is semantic, user text stays literal, and unsafe HTML/URLs stay inert');
+  ok(await js(`(() => {
+    const answer = document.querySelector('.message.assistant .message-text');
+    const table = answer.querySelector('table');
+    const [first, short] = table.tBodies[0].rows;
+    return answer.querySelectorAll('table').length === 1 && table.tHead.rows[0].cells.length === 3
+      && first.cells[0].querySelector('code')?.textContent === 'a|b'
+      && getComputedStyle(first.cells[1]).textAlign === 'right'
+      && getComputedStyle(first.cells[2]).textAlign === 'center'
+      && first.cells[1].querySelector('strong')?.textContent === '42' && first.cells[2].textContent === '<img src=x>'
+      && short.cells[1].textContent === '[Blocked](javascript:alert)' && short.cells[2].textContent === ''
+      && [...answer.querySelectorAll('p')].some(p => p.textContent === 'This prose is not a row.')
+      && [...answer.querySelectorAll('p')].some(p => p.textContent.startsWith('| Too | many | headers |'))
+      && [...answer.querySelectorAll('pre')].some(pre => pre.textContent.startsWith('| Code | Sample |'));
+  })()`), 'Table parsing preserves escaped pipes, inline formatting, alignment, and surrounding text without enabling raw HTML or unsafe links');
   for (const [width,height] of [[1280,900],[390,844],[320,640]]) {
     await viewport(width,height);
     ok(await js("document.documentElement.scrollWidth<=innerWidth && document.querySelector('#messages').scrollWidth<=document.querySelector('#messages').clientWidth && document.querySelector('.message.user').getBoundingClientRect().left>=0"), `Long prompts and code blocks do not overflow the thread at ${width}px`);
@@ -1173,6 +1199,17 @@ try {
   await expectEventually("document.querySelector('#messages').textContent.includes('A real UI response')", 'Chat response missing');
   await expectEventually("document.querySelector('#conversation-title').textContent==='A test conversation'", 'New chat title did not update');
   ok(await js("document.querySelector('.message.assistant h2')?.textContent==='A formatted reply'"), 'New model replies use the same formatted renderer as saved conversations');
+  const resourceTableRendered = `(() => {
+    const table = document.querySelector('.message.assistant table');
+    if (!table) return false;
+    const headers = [...table.querySelectorAll('thead th[scope="col"]')].map(cell => cell.textContent);
+    const rows = [...table.querySelectorAll('tbody tr')];
+    return headers.join(',') === 'Goal,Source,Why start there' && rows.length === 5
+      && rows.every(row => row.cells.length === 3)
+      && rows[0].cells[1].querySelector('a')?.textContent === 'Google AI Essentials'
+      && rows[4].cells[2].textContent === 'A project-first course for people who already know some Python.';
+  })()`;
+  ok(await js(resourceTableRendered), 'New assistant replies render Markdown resource tables with column headers and linked cells');
   const chatCall = calls.findLast(call => call.path === '/api/chat');
   const prepareCall = calls.findLast(call => call.path === '/api/research/tasks');
   assert.ok(calls.indexOf(prepareCall)<calls.indexOf(chatCall));
@@ -1190,6 +1227,23 @@ try {
   await session('A test conversation');
   await expectEventually("document.querySelector('#messages').textContent.includes('A real UI response')", 'Saved messages missing after reload');
   ok(await js("document.querySelector('.message.assistant strong')?.textContent==='two evenings'"), 'Formatting survives loading the saved original Markdown after reload');
+  ok(await js(resourceTableRendered), 'Reopening a saved reply renders the same resource table');
+  for (const [width, height] of [[1280, 850], [390, 844], [320, 640]]) {
+    await viewport(width, height);
+    ok(await js(`(() => {
+      const table = document.querySelector('.message.assistant table');
+      const scroller = table.parentElement;
+      const thread = document.querySelector('#messages');
+      return document.documentElement.scrollWidth <= innerWidth && thread.scrollWidth <= thread.clientWidth
+        && getComputedStyle(scroller).overflowX === 'auto' && scroller.tabIndex === 0
+        && (scroller.scrollWidth > scroller.clientWidth) === (innerWidth < 700);
+    })()`), `Table overflow stays within a keyboard-accessible container at ${width}px`);
+  }
+  await js("document.querySelector('.message.assistant table').parentElement.focus()");
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  await expectEventually("document.querySelector('.message.assistant table').parentElement.scrollLeft > 0", 'The focused table does not scroll with the keyboard');
+  await viewport(1280, 850);
   ok(true, 'Model preference and saved conversation survive page reload');
   await inspectRunFromMenu(js);
   await expectEventually("document.querySelector('#run-state').textContent==='Completed'", 'Trace association did not survive reload');
