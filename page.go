@@ -312,11 +312,12 @@ const homePage = `<!doctype html>
     .run-tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
     .run-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 17px; position: relative; }
     .run-caption { margin: 0 0 15px; font-size: 11px; color: var(--muted); }
-    .run-context-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
-    .run-context-heading .run-caption { margin: 0; }
-    .run-context-copy { flex: none; min-height: 44px; padding: 0 10px; font-size: 12px; color: var(--accent); }
-    .run-context-copy:not(:disabled):hover { text-decoration: underline; }
-    .run-context-copy-status { color: #dfc38e; font-size: 11px; }
+    .run-panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; margin-bottom: 12px; }
+    .run-panel-heading .run-caption { margin: 0; }
+    .run-panel-copy { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; color: var(--accent); }
+    .run-panel-copy svg { width: 17px; height: 17px; }
+    .run-panel-copy:not(:disabled):hover { background: #29322b; }
+    .run-panel-copy-status { color: #dfc38e; font-size: 11px; }
     .run-feedback { margin-bottom: 15px; color: #dfc38e; font-size: 12px; }
     .run-feedback p { margin: 0 0 7px; }
     .run-inspector dl { margin: 0 0 18px; }
@@ -762,9 +763,18 @@ const homePage = `<!doctype html>
       <div class="run-scroll" id="run-scroll">
         <div class="run-feedback" id="run-feedback" hidden><p id="run-feedback-text"></p><button type="button" class="reset" id="run-retry">Retry</button></div>
         <p class="run-caption" id="run-truncation" hidden></p>
-        <section role="tabpanel" id="run-view-timeline" aria-labelledby="run-tab-timeline" tabindex="0"><p class="run-caption">Execution events, not the model’s private reasoning.</p><div id="run-events"></div><p class="run-caption" id="run-tools"></p></section>
-        <section role="tabpanel" id="run-view-context" aria-labelledby="run-tab-context" tabindex="0" hidden><div class="run-context-heading"><p class="run-caption">Server-supplied context for this turn. Dates use the server timezone.</p><button type="button" id="run-copy-context" class="run-context-copy" aria-label="Copy context" disabled>Copy</button></div><p id="run-copy-context-status" class="run-context-copy-status visually-hidden" role="status"></p><dl id="run-context-values"></dl><h3>Baseline instructions</h3><div class="run-block" id="run-instructions"></div><h3>Memory</h3><div id="run-memory" class="run-block"></div><h3>Messages included in the model context</h3><div id="run-messages"></div></section>
-        <section role="tabpanel" id="run-view-model" aria-labelledby="run-tab-model" tabindex="0" hidden><p class="run-caption">Captured provider payloads exclude authorization headers. Private reasoning is not recorded.</p><dl id="run-model-values"></dl><div class="run-block" id="run-error" hidden></div><details id="run-request"><summary>Sanitized request</summary><pre></pre></details><details id="run-response"><summary>Sanitized response</summary><pre></pre></details></section>
+        <section role="tabpanel" id="run-view-timeline" aria-labelledby="run-tab-timeline" tabindex="0">
+          <div class="run-panel-heading"><p class="run-caption">Execution events, not the model’s private reasoning.</p><button type="button" id="run-copy-timeline" class="run-panel-copy" aria-label="Copy timeline" title="Copy timeline" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></div>
+          <p id="run-copy-timeline-status" class="run-panel-copy-status visually-hidden" role="status"></p><div id="run-events"></div><p class="run-caption" id="run-tools"></p>
+        </section>
+        <section role="tabpanel" id="run-view-context" aria-labelledby="run-tab-context" tabindex="0" hidden>
+          <div class="run-panel-heading"><p class="run-caption">Server-supplied context for this turn. Dates use the server timezone.</p><button type="button" id="run-copy-context" class="run-panel-copy" aria-label="Copy context" title="Copy context" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></div>
+          <p id="run-copy-context-status" class="run-panel-copy-status visually-hidden" role="status"></p><dl id="run-context-values"></dl><h3>Baseline instructions</h3><div class="run-block" id="run-instructions"></div><h3>Memory</h3><div id="run-memory" class="run-block"></div><h3>Messages included in the model context</h3><div id="run-messages"></div>
+        </section>
+        <section role="tabpanel" id="run-view-model" aria-labelledby="run-tab-model" tabindex="0" hidden>
+          <div class="run-panel-heading"><p class="run-caption">Captured provider payloads exclude authorization headers. Private reasoning is not recorded.</p><button type="button" id="run-copy-model" class="run-panel-copy" aria-label="Copy model call" title="Copy model call" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg></button></div>
+          <p id="run-copy-model-status" class="run-panel-copy-status visually-hidden" role="status"></p><dl id="run-model-values"></dl><div class="run-block" id="run-error" hidden></div><details id="run-request"><summary>Sanitized request</summary><pre></pre></details><details id="run-response"><summary>Sanitized response</summary><pre></pre></details>
+        </section>
       </div>
       <footer class="run-footer">Private to your Agent account. Traces contain chat text; retained for up to 7 days, latest 50 runs. Older chats may have no trace.</footer>
     </aside>
@@ -910,28 +920,58 @@ const homePage = `<!doctype html>
           target.append(row);
         }
       }
-      function runCopyStatus(message = '', warning = false) {
-        const status = runElement('copy-context-status');
+      const runCopyLabels = {timeline:'Timeline', context:'Context', model:'Model call'};
+      function runCopyStatus(tab, message = '', warning = false) {
+        const status = runElement('copy-' + tab + '-status');
         status.classList.toggle('visually-hidden', !warning);
         status.textContent = message;
       }
-      runElement('copy-context').addEventListener('click', async () => {
-        if (!runSnapshot || runTab !== 'context' || runPanel.hidden || runElement('copy-context').disabled) return;
-        const epoch = runEpoch;
-        const rows = Array.from(runElement('context-values').children, row => row.firstChild.textContent + ': ' + row.lastChild.textContent);
-        const lines = id => Array.from(runElement(id).children, node => node.textContent).join('\n');
-        const sections = ['Run Inspector — Context', rows.join('\n')];
-        if (runSnapshot.context?.truncated) sections.push('Some context was omitted from the captured trace.');
-        sections.push('Baseline instructions\n' + runElement('instructions').textContent,
-          'Memory\n' + lines('memory'), 'Messages included in the model context\n' + lines('messages'));
-        runCopyStatus();
-        try {
-          await navigator.clipboard.writeText(sections.join('\n\n'));
-          if (runEpoch === epoch) runCopyStatus('Context copied.');
-        } catch (_) {
-          if (runEpoch === epoch) runCopyStatus('Could not copy context. You can select and copy it manually.', true);
+      function runCopyEnabled(enabled) {
+        for (const tab of Object.keys(runCopyLabels)) {
+          runElement('copy-' + tab).disabled = !enabled;
+          if (!enabled) runCopyStatus(tab);
         }
-      });
+      }
+      function runCopyText(tab) {
+        const values = id => Array.from(runElement(id).children, row => row.firstChild.textContent + ': ' + row.lastChild.textContent).join('\n');
+        const lines = id => Array.from(runElement(id).children, node => node.textContent).join('\n');
+        const sections = ['Run Inspector — ' + runCopyLabels[tab]];
+        if (tab === 'timeline') {
+          sections.push(runElement('meta').textContent, 'Status: ' + runElement('state').textContent);
+          for (const event of runElement('events').children) {
+            sections.push(Array.from(event.querySelectorAll('.run-event-title, .run-event-detail, .run-event-time'), node => node.textContent).filter(Boolean).join('\n'));
+          }
+          sections.push(runElement('tools').textContent);
+        } else if (tab === 'context') {
+          sections.push(values('context-values'));
+          if (runSnapshot.context?.truncated) sections.push('Some context was omitted from the captured trace.');
+          sections.push('Baseline instructions\n' + runElement('instructions').textContent,
+            'Memory\n' + lines('memory'), 'Messages included in the model context\n' + lines('messages'));
+        } else {
+          sections.push(values('model-values'));
+          if (!runElement('truncation').hidden) sections.push(runElement('truncation').textContent);
+          if (!runElement('error').hidden) sections.push('Error: ' + runElement('error').textContent);
+          for (const field of ['request', 'response']) {
+            const detail = runElement(field);
+            sections.push(detail.querySelector('summary').textContent + '\n' + detail.querySelector('pre').textContent);
+          }
+        }
+        return sections.filter(Boolean).join('\n\n');
+      }
+      for (const [tab, label] of Object.entries(runCopyLabels)) {
+        const button = runElement('copy-' + tab);
+        button.addEventListener('click', async () => {
+          if (!runSnapshot || runTab !== tab || runPanel.hidden || button.disabled) return;
+          const epoch = runEpoch, text = runCopyText(tab);
+          runCopyStatus(tab);
+          try {
+            await navigator.clipboard.writeText(text);
+            if (runEpoch === epoch) runCopyStatus(tab, label + ' copied.');
+          } catch (_) {
+            if (runEpoch === epoch) runCopyStatus(tab, 'Could not copy ' + label.toLowerCase() + '. You can select and copy it manually.', true);
+          }
+        });
+      }
       function runSetTab(tab, focus = false) {
         runTab = tab;
         for (const name of ['timeline', 'context', 'model']) {
@@ -965,8 +1005,7 @@ const homePage = `<!doctype html>
       function closeRunInspector(restoreFocus = true) {
         stopRunPolling();
         inspectedRun = ''; runSnapshot = null; runPanel.hidden = true;
-        runElement('copy-context').disabled = true;
-        runCopyStatus();
+        runCopyEnabled(false);
         for (const button of messageList.querySelectorAll('.inspect-run')) button.setAttribute('aria-expanded', 'false');
         runOverlayState();
         runElement('events').replaceChildren(); runElement('messages').replaceChildren();
@@ -1000,7 +1039,7 @@ const homePage = `<!doctype html>
         const focusedEvent = document.activeElement.closest('#run-events .run-event');
         const focusedEventKey = focusedEvent?.dataset.eventKey;
         runSnapshot = run;
-        runElement('copy-context').disabled = false;
+        runCopyEnabled(true);
         const labels = {running:'Running',completed:'Completed',failed:'Failed',interrupted:'Interrupted',cancelled:'Cancelled'};
         const state = labels[run.state] ? run.state : '';
         runElement('state').textContent = labels[state] || 'Unknown';
@@ -1085,7 +1124,7 @@ const homePage = `<!doctype html>
           const response = await fetch('/api/runs/' + encodeURIComponent(id), {cache:'no-store',signal:controller.signal});
           if (epoch !== runEpoch) return;
           if (response.status === 404) {
-            runElement('copy-context').disabled = true;
+            runCopyEnabled(false);
             runFeedback(pendingRuns.has(id) ? 'Waiting for the server to record this run…' : 'This trace is no longer available, or was not recorded. Older chats and expired traces cannot be inspected.', !pendingRuns.has(id));
             runElement('state').textContent = 'Unavailable';
             runElement('state').className = 'run-state';

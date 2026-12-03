@@ -394,10 +394,16 @@ try {
   await click('.inspect-run');
   await expectEventually("document.querySelector('#run-inspector')?.textContent.includes('Context prepared')", 'Inspector timeline missing');
   ok(await js("document.querySelector('#run-state').textContent==='Completed'"), 'Inspector shows server-recorded state');
+  ok(await visible('#run-copy-timeline'), 'Timeline has a copy icon');
+  await cdp('Browser.grantPermissions',{origin,permissions:['clipboardReadWrite','clipboardSanitizedWrite']});
+  await drag('#run-copy-timeline', 0, 0);
+  await expectEventually("document.querySelector('#run-copy-timeline-status').textContent==='Timeline copied.'", 'Timeline did not copy');
+  const timelineCopy = await js('navigator.clipboard.readText()');
+  assert.match(timelineCopy, /^Run Inspector — Timeline\n[\s\S]*Context prepared[\s\S]*0 tools available/);
+  assert.doesNotMatch(timelineCopy, /View context|Sanitized response|Plan a quiet week\./);
   await click('#run-tab-context');
   ok(await js("document.querySelector('#run-view-context').textContent.includes('2026-11-11') && document.querySelector('#run-view-context').textContent.includes('America/Los_Angeles') && document.querySelector('#run-view-context').textContent.includes('Missing knowledge')"), 'Context tab exposes server date, timezone, and baseline instructions');
   ok(await visible('#run-copy-context'), 'Context has a Copy button');
-  await cdp('Browser.grantPermissions',{origin,permissions:['clipboardReadWrite','clipboardSanitizedWrite']});
   await js("document.querySelector('#run-copy-context').focus()");
   await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',text:'\r',windowsVirtualKeyCode:13});
   await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
@@ -417,6 +423,13 @@ try {
   await viewport(1280,850);
   await click('#run-tab-model');
   ok(!(await visible('#run-copy-context')), 'Copy context is not offered from the Model call tab');
+  ok(await js("Array.from(document.querySelectorAll('.run-panel-copy')).length===3 && Array.from(document.querySelectorAll('.run-panel-copy')).every(b=>b.textContent.trim()==='' && b.getAttribute('aria-label') && b.querySelector('svg[aria-hidden=true]'))"), 'All three copy controls are icon-only with accessible names');
+  await drag('#run-copy-model', 0, 0);
+  await expectEventually("document.querySelector('#run-copy-model-status').textContent==='Model call copied.'", 'Model call did not copy');
+  const modelCopy = await js('navigator.clipboard.readText()');
+  assert.match(modelCopy, /^Run Inspector — Model call\n[\s\S]*Provider:[\s\S]*Sanitized request\n[\s\S]*Plan a quiet week\.[\s\S]*Sanitized response\n[\s\S]*<script>/);
+  assert.doesNotMatch(modelCopy, /Messages included in the model context|Context prepared/);
+  ok(await js("!document.querySelector('#run-request').open && !document.querySelector('#run-response').open"), 'Copy includes both payloads without opening either disclosure');
   await click('#run-request summary');
   await click('#run-response summary');
   ok(await js("document.querySelector('#run-request pre').textContent.includes('Plan a quiet week.') && document.querySelector('#run-response pre').textContent.includes('<script>') && !document.querySelector('#run-inspector script, #run-inspector img') && !window.traceExecuted"), 'Request and response disclosures preserve text without interpreting HTML');
@@ -441,7 +454,7 @@ try {
   await expectEventually("document.querySelector('#run-state').textContent==='Running'", 'Running focus fixture missing');
   await viewport(390,844);
   await js("document.querySelector('#run-tab-timeline').focus()");
-  for (let i=0;i<2;i++) {
+  for (let i=0;i<3;i++) {
     await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
     await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
   }
