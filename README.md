@@ -9,7 +9,7 @@ Each platform keeps its independently verified version and original download URL
 | --- | --- | --- | --- |
 | Windows x64 | 0.1.92 | [Download installer (.exe)](https://github.com/everyonesoftware/agent/releases/download/v0.1.92/AgentWindows-0.1.92-win-x64-Setup.exe) · [SHA-256](https://github.com/everyonesoftware/agent/releases/download/v0.1.92/AgentWindows-0.1.92-win-x64-Setup.exe.sha256) | Unsigned alpha; Windows may display a security warning. Requires your Agent server. |
 | Android | 0.1.92 | [Download APK](https://github.com/everyonesoftware/agent/releases/download/v0.1.92/Agent-android-0.1.92.apk) · [SHA-256](https://github.com/everyonesoftware/agent/releases/download/v0.1.92/Agent-android-0.1.92.apk.sha256) | Signed alpha; user-consented installation. Requires your Agent server. |
-| Container / Web server | 94 | `ghcr.io/everyonesoftware/agent:94` · [Publication manifest](https://github.com/everyonesoftware/agent/releases/download/v0.1.94/agent-container-release.json) | [Deployment instructions](https://github.com/everyonesoftware/agent/blob/main/README.md#run-locally); requires server and local Agent account. |
+| Container / Web server | 96 | `ghcr.io/everyonesoftware/agent:96` · [Publication manifest](https://github.com/everyonesoftware/agent/releases/download/v0.1.96/agent-container-release.json) | [Deployment instructions](https://github.com/everyonesoftware/agent/blob/main/README.md#run-locally); requires server and local Agent account. |
 
 Unchanged platforms are not rebuilt, copied, or relabeled for newer project releases. Native clients connect to your self-hosted server; they do not include a model runtime.
 <!-- current-downloads:end -->
