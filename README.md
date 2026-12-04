@@ -7,7 +7,7 @@ Each platform keeps its independently verified version and original download URL
 
 | Platform | Version | Download | Status |
 | --- | --- | --- | --- |
-| Windows x64 | 0.1.118 | [Download installer (.exe)](https://github.com/everyonesoftware/agent/releases/download/v0.1.118/AgentWindows-0.1.118-win-x64-Setup.exe) · [SHA-256](https://github.com/everyonesoftware/agent/releases/download/v0.1.118/AgentWindows-0.1.118-win-x64-Setup.exe.sha256) | Unsigned alpha; Windows may display a security warning. Requires your Agent server. |
+| Windows x64 | 0.1.120 | [Download installer (.exe)](https://github.com/everyonesoftware/agent/releases/download/v0.1.120/AgentWindows-0.1.120-win-x64-Setup.exe) · [SHA-256](https://github.com/everyonesoftware/agent/releases/download/v0.1.120/AgentWindows-0.1.120-win-x64-Setup.exe.sha256) | Unsigned alpha; Windows may display a security warning. Requires your Agent server. |
 | Android | 0.1.118 | [Download APK](https://github.com/everyonesoftware/agent/releases/download/v0.1.118/Agent-android-0.1.118.apk) · [SHA-256](https://github.com/everyonesoftware/agent/releases/download/v0.1.118/Agent-android-0.1.118.apk.sha256) | Signed alpha; user-consented installation. Requires your Agent server. |
 | Container / Web server | 116 | `ghcr.io/everyonesoftware/agent:116` · [Publication manifest](https://github.com/everyonesoftware/agent/releases/download/v0.1.116/agent-container-release.json) | [Deployment instructions](https://github.com/everyonesoftware/agent/blob/main/README.md#run-locally); requires server and local Agent account. |
 
