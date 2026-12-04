@@ -406,6 +406,16 @@ try {
   ok(await js("document.querySelector('.sidebar .brand').textContent==='Agent' && getComputedStyle(document.querySelector('.sidebar .mark')).backgroundImage.includes('/icons/agent.svg') && document.querySelector('#message-input').placeholder==='Message Agent'"), 'Chat sidebar and composer use the Classic ring branding');
   await session('A quieter week');
   await expectEventually("document.querySelector('.message.assistant .message-text')?.textContent==='Leave two evenings open.'", 'Conversation layout fixture missing');
+  ok(!(await visible('.workspace-header')) && !(await visible('#notice')), 'Saved chats use the full desktop workspace without a title bar or Saved notice');
+  ok(await js("document.querySelector('#chat-thread').getBoundingClientRect().top === document.querySelector('.workspace').getBoundingClientRect().top"), 'The desktop thread starts at the top of the workspace');
+  for (const [width, height] of [[390,844],[320,640]]) {
+    await viewport(width,height);
+    ok(await visible('#sidebar-toggle') && !(await visible('#conversation-title')) && !(await visible('#conversation-save-status')), `Only the navigation control remains in the chat header at ${width}px`);
+    await click('#sidebar-toggle');
+    ok(await visible('#session-sidebar'), `Conversation history remains reachable at ${width}px`);
+    await click('#sidebar-backdrop');
+  }
+  await viewport(1280,850);
   ok(await js("getComputedStyle(document.querySelector('.message.assistant .sender'),'::before').backgroundImage.includes('/icons/agent.svg') && getComputedStyle(document.querySelector('.message.assistant .sender'),'::before').content==='\"\"'"), 'Assistant messages use the Classic ring without retired e1 text');
   const replyActions = '.message.assistant .sender .inspect-run';
   const copyReply = '.message.assistant .sender .copy-reply';
@@ -548,7 +558,6 @@ try {
   await expectEventually("document.querySelector('#run-feedback').textContent.includes('no longer available')", 'Expired trace state missing');
   await click('#run-close');
   runs.set('history-run',fixtureRun('history-run'));
-  ok(await visible('#conversation-save-status') && !(await visible('#notice')), 'Saved status moves into the header instead of repeating above the composer');
   ok(await js("document.querySelector('#message-input').getBoundingClientRect().height===42"), 'Composer starts compact while retaining its resize control');
   for (const [width, height] of [[1440,900],[1280,850],[390,844],[320,640]]) {
     await viewport(width,height);
@@ -564,13 +573,12 @@ try {
     if (width < 700) await click('#sidebar-toggle');
     ok(await js(`(() => {
       const title=document.querySelector('.session-title'), button=title.closest('button');
-      const saved=document.querySelector('#conversation-save-status').getBoundingClientRect();
       const original=title.textContent;
       title.textContent=original.repeat(30);
       const fits=title.getBoundingClientRect().height<=parseFloat(getComputedStyle(title).lineHeight)*2+1;
       title.textContent=original;
-      return fits && title.getBoundingClientRect().height>0 && button.title===original && saved.right<=innerWidth;
-    })()`), `Long session titles stay within two lines and Saved fits the header at ${width}px`);
+      return fits && title.getBoundingClientRect().height>0 && button.title===original;
+    })()`), `Long session titles stay within two lines in the sidebar at ${width}px`);
     if (width < 700) await click('#sidebar-backdrop');
   }
   await viewport(1280,850);
@@ -685,7 +693,7 @@ try {
   await js("document.querySelector('#message-input').value=''");
   ok(await js("document.querySelector('#settings-button').getBoundingClientRect().left >= document.querySelector('#account-menu-toggle').getBoundingClientRect().right"), 'Gear sits to the right of the logged-in user');
   await click('#settings-button');
-  ok(await visible('#settings-panel') && !(await visible('#messages')) && !(await visible('#chat-form')), 'Settings replaces the main conversation panel');
+  ok(await visible('#settings-panel') && await visible('#settings-title') && !(await visible('#messages')) && !(await visible('#chat-form')), 'The named Settings screen replaces the main conversation panel');
   ok(await js("location.hash==='#settings'"), 'Opening Settings updates the browser URL');
   await js('history.back()');
   await expectEventually("location.hash==='' && document.querySelector('#settings-panel').hidden", 'Browser Back did not restore chat');
@@ -978,7 +986,7 @@ try {
   ok(!(await visible('#settings-panel')) && await visible('#welcome'), 'New conversation leaves Settings');
   await viewport(390,640); await click('#sidebar-toggle'); await click('#settings-button');
   ok(!(await visible('#sidebar-resize')), 'Sidebar resizing stays hidden on phones');
-  ok(await visible('#settings-panel') && !(await visible('#session-sidebar')), 'Phone gear opens Settings and closes sidebar');
+  ok(await visible('#settings-panel') && await visible('#settings-title') && !(await visible('#session-sidebar')), 'Phone gear opens the named Settings screen and closes the sidebar');
   await expectEventually("!document.querySelector('#usage-panel').hidden && !document.querySelector('#usage-refresh').disabled", 'Phone usage load unfinished');
   await js("document.querySelector('#settings-panel').scrollTop=document.querySelector('#settings-panel').scrollHeight");
   ok(await js("document.querySelector('#logout-button').getBoundingClientRect().bottom<=innerHeight && document.querySelector('#logout-button').getBoundingClientRect().top>=60"), 'Phone settings scroll exposes the sign-out button');
@@ -987,7 +995,7 @@ try {
   await session('A quieter week');
   await expectEventually("document.querySelector('#messages').textContent.includes('Leave two evenings open.')", 'Saved conversation did not load');
   ok(await js("document.querySelector('.message.assistant .sender').firstChild.textContent==='Agent' && document.querySelector('.message.user .sender').firstChild.textContent==='You' && !!document.querySelector('.message.user .sender .message-actions-toggle')"), 'Saved messages display Agent and preserve You beside the compact action menu');
-  ok(await js("document.querySelector('#conversation-title').textContent==='A quieter week' && !!document.querySelector('#conversation-list [aria-current=\"true\"]')"), 'Saved-session selection updates title and current row');
+  ok(await js("document.querySelector('#conversation-list [aria-current=\"true\"] .session-title')?.textContent==='A quieter week'"), 'The selected saved conversation keeps its title in the sidebar');
   await js("const search=document.querySelector('#conversation-search');search.value='dinner';search.dispatchEvent(new Event('input'))");
   ok(await js("Array.from(document.querySelectorAll('#conversation-list button')).filter(b=>b.getClientRects().length).length===1"), 'Session search filters the sidebar');
   await js("document.querySelector('#conversation-search').value='nothingmatches';document.querySelector('#conversation-search').dispatchEvent(new Event('input'))");
@@ -1222,7 +1230,8 @@ try {
     chatReplyGate = null;
   }
   await expectEventually("document.querySelector('#messages').textContent.includes('A real UI response')", 'Chat response missing');
-  await expectEventually("document.querySelector('#conversation-title').textContent==='A test conversation'", 'New chat title did not update');
+  await expectEventually("document.querySelector('#conversation-list [aria-current=\"true\"] .session-title')?.textContent==='A test conversation'", 'New chat title did not appear in the sidebar');
+  ok(await js("document.querySelector('.message.user .message-text')?.textContent==='A test conversation'") && !(await visible('.workspace-header')) && !(await visible('#notice')), 'Newly saved chats keep the prompt without restoring the desktop title or Saved notice');
   ok(await js("document.querySelector('.message.assistant h2')?.textContent==='A formatted reply'"), 'New model replies use the same formatted renderer as saved conversations');
   const resourceTableRendered = `(() => {
     const table = document.querySelector('.message.assistant table');

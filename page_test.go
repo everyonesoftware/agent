@@ -48,7 +48,7 @@ func TestHomePageUsesFocusWorkspace(t *testing.T) {
 		`content="dark"`, `id="session-sidebar"`, `id="conversation-list"`,
 		`id="conversation-search"`, `id="current-username"`, `id="account-menu"`,
 		`id="account-menu-toggle"`, `id="sidebar-toggle"`, `id="sidebar-backdrop"`,
-		`id="conversation-title"`, `#202322`, `#181b1a`, `#b4d6a3`,
+		`id="settings-title"`, `id="chat-thread"`, `#202322`, `#181b1a`, `#b4d6a3`,
 	} {
 		if !strings.Contains(homePage, required) {
 			t.Errorf("Focus workspace is missing %s", required)
@@ -56,6 +56,11 @@ func TestHomePageUsesFocusWorkspace(t *testing.T) {
 	}
 	if strings.Contains(homePage, `id="conversation-select"`) {
 		t.Error("saved conversations should be sidebar buttons, not a dropdown")
+	}
+	for _, removed := range []string{`id="conversation-title"`, `id="conversation-save-status"`} {
+		if strings.Contains(homePage, removed) {
+			t.Errorf("Focus workspace still includes redundant conversation header content: %s", removed)
+		}
 	}
 }
 

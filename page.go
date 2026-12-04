@@ -224,10 +224,8 @@ const homePage = `<!doctype html>
     #password-status.error { color: #efada5; }
     #settings-title { margin: 0; font-size: 13px; font-weight: 500; }
     .workspace { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-    .workspace-header { min-height: 65px; padding: 12px 30px; border-bottom: 1px solid var(--line); display: flex; justify-content: flex-start; gap: 12px; }
-    #conversation-title { margin: 0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #conversation-save-status { flex: none; margin-left: auto; white-space: nowrap; color: var(--muted); font-size: 11px; }
-    #conversation-save-status::before { content: '✓'; color: var(--accent); margin-right: 6px; }
+    .workspace-header { min-height: 65px; padding: 12px 30px; border-bottom: 1px solid var(--line); display: none; justify-content: flex-start; gap: 12px; }
+    .workspace-header:has(#settings-title:not([hidden])) { display: flex; }
     .sidebar-toggle, .sidebar-backdrop { display: none; }
     .messages { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 34px max(24px, calc((100% - 740px) / 2)); scroll-behavior: auto; }
     .welcome { max-width: 540px; margin: clamp(25px, 12vh, 130px) auto 0; text-align: left; }
@@ -406,7 +404,7 @@ const homePage = `<!doctype html>
       .app.sidebar-open .sidebar { display: flex; }
       .sidebar-toggle { display: block; min-width: 44px; min-height: 44px; font-size: 20px; }
       .app.sidebar-open .sidebar-backdrop { display: block; position: absolute; inset: 0; z-index: 19; width: 100%; border: 0; border-radius: 0; background: #0008; }
-      .workspace-header { min-height: 60px; padding: 8px 12px; }
+      .workspace-header { display: flex; min-height: 60px; padding: 8px 12px; }
       .messages { padding: 24px 21px; }
       .settings-panel { padding: 22px 18px; }
       .settings-card { padding: 18px; }
@@ -591,7 +589,7 @@ const homePage = `<!doctype html>
       </section></div>
     </aside>
     <div class="workspace">
-    <header class="workspace-header"><button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-label="Open session navigation" aria-controls="session-sidebar" aria-expanded="false">☰</button><h1 id="conversation-title">New conversation</h1><h1 id="settings-title" hidden>Settings</h1><span id="conversation-save-status" role="status" hidden>Saved</span></header>
+    <header class="workspace-header"><button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-label="Open session navigation" aria-controls="session-sidebar" aria-expanded="false">☰</button><h1 id="settings-title" hidden>Settings</h1></header>
     <section class="settings-panel" id="settings-panel" aria-labelledby="settings-title" hidden>
       <div class="settings-content">
         <button class="reset" id="back-to-chat" type="button">← Back to conversation</button>
@@ -901,7 +899,6 @@ const homePage = `<!doctype html>
       const usernameInput = document.getElementById('username-input');
       const passwordInput = document.getElementById('password-input');
       const passwordToggle = document.getElementById('toggle-password');
-      const conversationTitle = document.getElementById('conversation-title');
       const conversationList = document.getElementById('conversation-list');
       const conversationSearch = document.getElementById('conversation-search');
       const sidebar = document.getElementById('session-sidebar');
@@ -2872,8 +2869,6 @@ const homePage = `<!doctype html>
         }
         settingsPanel.hidden = !open;
         document.getElementById('settings-title').hidden = !open;
-        conversationTitle.hidden = open;
-        document.getElementById('conversation-save-status').hidden = open || !notice.hidden;
         messageList.hidden = open;
         document.getElementById('chat-layout').hidden = open;
         document.querySelector('.composer-wrap').hidden = open;
@@ -3160,8 +3155,6 @@ const homePage = `<!doctype html>
           if (request !== historyRequest) return;
           savedConversations = result.conversations.filter(item => item && item.id).sort((a, b) => Number(b.updated_at || 0) - Number(a.updated_at || 0));
           historyError = '';
-          const current = savedConversations.find(item => item.id === conversationId);
-          if (current) conversationTitle.textContent = current.title || 'Conversation';
         } catch (_) { if (request !== historyRequest) return; historyError = 'Saved conversations could not be loaded.'; }
         renderConversations();
       }
@@ -3223,13 +3216,12 @@ const homePage = `<!doctype html>
           closeRunInspector(false);
           omittedConversationMessages = Number(result.omitted_messages) || 0;
           historyError = '';
-          conversationTitle.textContent = (result.conversation && result.conversation.title) || item.title || 'Conversation';
           conversation.length = 0;
           closeMessageMenu();
           messageList.replaceChildren();
           input.value = '';
           for (const item of result.messages || []) { const bubble = addMessage(item.role, item.content); if (item.role === 'assistant') attachRun(bubble, item.run_id); conversation.push({ role: item.role, content: item.content }); }
-          setConversationNotice('This conversation is saved to your account.', true);
+          setConversationNotice();
           notice.classList.remove('error');
           renderConversations();
         } catch (_) {
@@ -3477,10 +3469,9 @@ const homePage = `<!doctype html>
         return bubble;
       }
 
-      function setConversationNotice(message, saved = false) {
-        notice.textContent = saved ? '' : message;
-        notice.hidden = saved;
-        document.getElementById('conversation-save-status').hidden = !saved || !settingsPanel.hidden;
+      function setConversationNotice(message = '') {
+        notice.textContent = message;
+        notice.hidden = !message;
       }
 
       function showError(message, action) {
@@ -4080,11 +4071,10 @@ const homePage = `<!doctype html>
           }
           thinking.remove();
           conversationId = result.conversation_id || conversationId;
-          if (conversationTitle.textContent === 'New conversation') conversationTitle.textContent = content.slice(0, 80);
           attachRun(addMessage('assistant', result.reply), result.run_id || runID);
           conversation.push({ role: 'user', content: content }, { role: 'assistant', content: result.reply });
           if (conversation.length > 40) omittedConversationMessages += conversation.splice(0, conversation.length - 40).length;
-          setConversationNotice('Reply received. This conversation has not been saved.', Boolean(conversationId));
+          setConversationNotice(conversationId ? '' : 'Reply received. This conversation has not been saved.');
           await refreshConversations();
         } catch (error) {
           if (researchExecution?.controlPromise) await researchExecution.controlPromise;
@@ -4124,7 +4114,6 @@ const homePage = `<!doctype html>
         omittedConversationMessages = 0;
         conversation.length = 0;
         conversationId = '';
-        conversationTitle.textContent = 'New conversation';
         renderConversations();
         setSidebar(false, false);
         input.value = '';
