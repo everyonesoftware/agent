@@ -410,14 +410,51 @@ try {
   ok(await js("document.querySelector('.sidebar .brand').textContent==='Agent' && getComputedStyle(document.querySelector('.sidebar .mark')).backgroundImage.includes('/icons/agent.svg') && document.querySelector('#message-input').placeholder==='Message Agent'"), 'Chat sidebar and composer use the Classic ring branding');
   const newChatInHeader = `(() => {
     const button = document.querySelector('#new-chat');
+    const search = document.querySelector('#conversation-search-toggle');
+    if (!search) return false;
     const brand = document.querySelector('#session-sidebar .brand').getBoundingClientRect();
-    const search = document.querySelector('#conversation-search').getBoundingClientRect();
+    const sidebar = document.querySelector('#session-sidebar').getBoundingClientRect();
     const target = button.getBoundingClientRect();
+    const lens = search.getBoundingClientRect();
     return button.textContent.trim() === '+' && button.getAttribute('aria-label') === 'New conversation' &&
       target.width >= 44 && target.height >= 44 && target.left >= brand.right &&
-      Math.abs((target.top + target.bottom) - (brand.top + brand.bottom)) <= 2 && target.bottom <= search.top;
+      Math.abs((target.top + target.bottom) - (brand.top + brand.bottom)) <= 2 &&
+      lens.width >= 44 && lens.height >= 44 && lens.left >= target.right && lens.right <= sidebar.right &&
+      Math.abs((lens.top + lens.bottom) - (target.top + target.bottom)) <= 2 &&
+      search.getAttribute('aria-label') === 'Search conversations' && search.title === 'Search conversations';
   })()`;
-  ok(await js(newChatInHeader), 'Desktop sidebar puts the accessible New conversation plus beside the Agent logo');
+  ok(await js(newChatInHeader), 'Desktop sidebar puts Search after the accessible New conversation plus');
+  ok(!(await visible('#conversation-search')) && await js("document.querySelector('#conversation-search-toggle').getAttribute('aria-expanded')==='false'"), 'Conversation search starts collapsed');
+  const searchIcon = () => js("document.querySelector('#conversation-search-toggle svg').outerHTML");
+  const closedIcon = await searchIcon();
+  const searchColor = () => js("getComputedStyle(document.querySelector('#conversation-search-toggle')).color");
+  const closedColor = await searchColor();
+  const fullHistory = await js("document.querySelectorAll('#conversation-list .session').length");
+  const searchClosed = `document.querySelector('#conversation-search-toggle').getAttribute('aria-expanded') === 'false' && document.querySelector('#conversation-search').value === '' && document.querySelectorAll('#conversation-list .session').length === ${fullHistory}`;
+  const escape = async () => {
+    for (const type of ['keyDown', 'keyUp']) await cdp('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  };
+  await drag('#conversation-search-toggle', 0, 0);
+  await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
+  ok(await visible('#conversation-search') && await js(`(() => {
+    const trigger = document.querySelector('#conversation-search-toggle');
+    const field = document.querySelector('#conversation-search');
+    return trigger.getAttribute('aria-expanded') === 'true' && document.getElementById(trigger.getAttribute('aria-controls')).contains(field) &&
+      document.activeElement === field && field.getBoundingClientRect().top >= trigger.getBoundingClientRect().bottom;
+  })()`), 'Clicking Search reveals and focuses the field below the header');
+  ok(await searchIcon() === closedIcon && await searchColor() !== closedColor, 'Expanded Search highlights the same magnifier without swapping icons');
+  await cdp('Input.insertText',{text:'dinner'});
+  ok(await js("[...document.querySelectorAll('#conversation-list .session-title')].map(el=>el.textContent).join() === 'Dinner ideas'"), 'Session search filters the sidebar');
+  await screenshot('agent-sidebar-search-desktop');
+  await drag('#conversation-search-toggle', 0, 0);
+  ok(!(await visible('#conversation-search')) && await js(`${searchClosed} && document.activeElement.id === 'conversation-search-toggle'`), 'Clicking the same icon closes search, clears the filter and restores focus');
+  await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
+  await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  ok(await visible('#conversation-search') && await js("document.activeElement.id==='conversation-search'"), 'Enter on the magnifier opens and focuses Search');
+  await cdp('Input.insertText',{text:'nothingmatches'});
+  ok(await js("document.querySelector('#conversation-list').textContent.includes('No matching conversations.')"), 'Empty search has feedback');
+  await escape();
+  ok(!(await visible('#conversation-search')) && await js(`${searchClosed} && document.activeElement.id === 'conversation-search-toggle'`), 'Escape closes Search even with a query and restores the full history');
   await session('A quieter week');
   await expectEventually("document.querySelector('.message.assistant .message-text')?.textContent==='Leave two evenings open.'", 'Conversation layout fixture missing');
   ok(!(await visible('.workspace-header')) && !(await visible('#notice')), 'Saved chats use the full desktop workspace without a title bar or Saved notice');
@@ -428,14 +465,29 @@ try {
     ok(await visible('#sidebar-toggle') && !(await visible('#conversation-title')) && !(await visible('#conversation-save-status')), `Only the navigation control remains in the chat header at ${width}px`);
     await click('#sidebar-toggle');
     ok(await visible('#session-sidebar'), `Conversation history remains reachable at ${width}px`);
-    ok(await js(newChatInHeader), `${width}px phone sidebar keeps the New conversation plus beside the Agent logo`);
+    ok(await js(newChatInHeader), `${width}px phone sidebar keeps both actions beside the Agent logo`);
+    ok(await js("document.activeElement.id==='new-chat'"), 'Opening the phone menu focuses navigation, not the search textbox');
+    await drag('#conversation-search-toggle', 0, 0);
+    ok(await visible('#conversation-search') && await js("document.activeElement.id==='conversation-search'"), 'Phone magnifier opens and focuses Search');
+    await cdp('Input.insertText',{text:'dinner'});
+    if (width === 320) await screenshot('agent-sidebar-search-phone');
+    ok(await js(`(() => {
+      const field = document.querySelector('#conversation-search');
+      const event = new KeyboardEvent('keydown', {key:'Escape', isComposing:true, bubbles:true, cancelable:true});
+      return field.dispatchEvent(event) && field.value === 'dinner' && document.activeElement === field;
+    })()`) && await visible('#session-sidebar') && await visible('#conversation-search'), 'Escape during text composition leaves phone search and navigation open');
+    await escape();
+    ok(await visible('#session-sidebar') && !(await visible('#conversation-search')) && await js(`${searchClosed} && document.activeElement.id==='conversation-search-toggle'`), 'First Escape closes Search without closing the phone sidebar');
     if (width === 320) {
       await screenshot('agent-sidebar-header-phone');
+      await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,modifiers:8});
+      await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,modifiers:8});
       await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
       await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
       ok(await visible('#welcome') && !(await visible('#session-sidebar')), 'Enter on the phone plus starts a new conversation and closes navigation');
     } else {
-      await click('#sidebar-backdrop');
+      await escape();
+      ok(!(await visible('#session-sidebar')) && await js("document.activeElement.id==='sidebar-toggle'"), 'Second Escape closes the phone sidebar');
     }
   }
   await viewport(1280,850);
@@ -693,6 +745,7 @@ try {
   ok(await js("Math.abs(document.querySelector('#session-sidebar').getBoundingClientRect().width-332)<2"), 'Dragging the sidebar edge makes it wider');
   await drag('#sidebar-resize', -200, 0);
   ok(await js("document.querySelector('#session-sidebar').getBoundingClientRect().width===180"), 'Sidebar shrinking stops at a usable minimum');
+  ok(await js(newChatInHeader), 'The 180px sidebar fits both 44px header controls');
   await js("document.querySelector('#sidebar-resize').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))");
   ok(await js("document.querySelector('#session-sidebar').getBoundingClientRect().width===196"), 'Sidebar supports keyboard resizing');
   await drag('#sidebar-resize', 36, 0);
@@ -1027,11 +1080,7 @@ try {
   await expectEventually("document.querySelector('#messages').textContent.includes('Leave two evenings open.')", 'Saved conversation did not load');
   ok(await js("document.querySelector('.message.assistant .sender').firstChild.textContent==='Agent' && document.querySelector('.message.user .sender').firstChild.textContent==='You' && !!document.querySelector('.message.user .sender .message-actions-toggle')"), 'Saved messages display Agent and preserve You beside the compact action menu');
   ok(await js("document.querySelector('#conversation-list [aria-current=\"true\"] .session-title')?.textContent==='A quieter week'"), 'The selected saved conversation keeps its title in the sidebar');
-  await js("const search=document.querySelector('#conversation-search');search.value='dinner';search.dispatchEvent(new Event('input'))");
-  ok(await js("Array.from(document.querySelectorAll('#conversation-list button')).filter(b=>b.getClientRects().length).length===1"), 'Session search filters the sidebar');
-  await js("document.querySelector('#conversation-search').value='nothingmatches';document.querySelector('#conversation-search').dispatchEvent(new Event('input'))");
-  ok(await js("document.querySelector('#conversation-list').textContent.toLowerCase().includes('no')"), 'Empty search has feedback');
-  await js("document.querySelector('#conversation-search').value='';document.querySelector('#conversation-search').dispatchEvent(new Event('input'))");
+
   await click('#account-menu-toggle');
   ok(await visible('#account-menu'), 'Account menu retains a Settings shortcut');
   await click('#manage-connections');
@@ -1358,8 +1407,7 @@ try {
   await click('#sidebar-toggle');
   ok(await visible('#session-sidebar'), 'Phone menu opens session history');
   ok(await js("document.activeElement.id==='new-chat'"), 'Opening the phone menu focuses navigation, not the search textbox');
-  await drag('#conversation-search', 0, 0);
-  ok(await js("document.activeElement.id==='conversation-search'"), 'Phone search remains focusable when explicitly selected');
+  await drag('#conversation-search-toggle', 0, 0);
   ok(await visible('#app-version') && await js("document.querySelector('#app-version').getBoundingClientRect().bottom <= innerHeight && document.querySelector('#app-version').getBoundingClientRect().top >= document.querySelector('.account-row').getBoundingClientRect().bottom"), 'Phone sidebar keeps the build version below the user and inside the viewport');
   ok(await js("document.querySelector('#sidebar-toggle').getAttribute('aria-expanded')==='true'"), 'Phone toggle announces expanded state');
   await screenshot('agent-chat-phone-menu');

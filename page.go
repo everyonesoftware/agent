@@ -26,14 +26,20 @@ const homePage = `<!doctype html>
     .brand { display: flex; align-items: center; gap: 9px; color: #e1e6e2; font-size: 15px; font-weight: 600; letter-spacing: -.4px; }
     .mark { display: block; width: 26px; height: 26px; flex-shrink: 0; background: url('/icons/agent.svg') center / contain no-repeat; }
     .app { position: relative; display: grid; grid-template-columns: clamp(180px, var(--sidebar-width, 232px), min(480px, 45vw)) minmax(0, 1fr); width: 100%; height: 100vh; height: 100dvh; margin: 0; border: 0; background: #202322; }
-    .sidebar { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 18px; min-height: 0; padding: 16px 14px 12px; border-right: 1px solid var(--line); background: #181b1a; }
+    .sidebar { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 18px; min-height: 0; padding: 16px 14px 12px; border-right: 1px solid var(--line); background: #181b1a; container-type: inline-size; }
     .sidebar-resize { position: absolute; top: 0; right: -4px; bottom: 0; width: 8px; z-index: 5; cursor: col-resize; touch-action: none; }
     .sidebar-resize:hover, .sidebar-resize:focus-visible { background: #b4d6a355; }
     .sidebar .brand { padding-inline: 6px; }
     .reset, .connect { padding: 9px 12px; color: #e1e6e2; background: var(--field); border: 1px solid var(--line); font-size: 12px; font-weight: 400; }
     .reset:hover:not(:disabled), .connect:hover:not(:disabled) { background: #2c3930; }
-    .new-chat { display: grid; place-items: center; flex: 0 0 44px; height: 44px; padding: 0; color: var(--muted); font-size: 22px; line-height: 1; }
-    .new-chat:hover:not(:disabled), .new-chat:focus-visible { color: var(--accent); background: var(--field); }
+    .sidebar-actions { display: flex; }
+    .sidebar-action { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; color: var(--muted); }
+    .sidebar-action:hover:not(:disabled), .sidebar-action:focus-visible, .sidebar-action[aria-expanded="true"] { color: var(--accent); background: var(--field); }
+    .new-chat { font-size: 22px; line-height: 1; }
+    @container (width < 178px) {
+      .sidebar > header { margin-inline: -8px; }
+      .sidebar .brand { padding-inline: 0; }
+    }
     .search-label { display: block; }
     .search-label input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: inherit; font-size: 12px; }
     .history { position: relative; overflow-y: auto; flex: 1; min-height: 0; }
@@ -578,9 +584,12 @@ const homePage = `<!doctype html>
       <div class="sidebar-resize" id="sidebar-resize" role="separator" tabindex="0" aria-label="Resize sidebar" aria-orientation="vertical" aria-controls="session-sidebar" aria-valuemin="180" aria-valuemax="480" aria-valuenow="232"></div>
       <header>
         <div class="brand"><span class="mark" aria-hidden="true"></span>Agent</div>
-        <button class="new-chat" id="new-chat" type="button" aria-label="New conversation" title="New conversation">+</button>
+        <div class="sidebar-actions">
+          <button class="sidebar-action new-chat" id="new-chat" type="button" aria-label="New conversation" title="New conversation">+</button>
+          <button class="sidebar-action" id="conversation-search-toggle" type="button" aria-label="Search conversations" title="Search conversations" aria-controls="conversation-search-field" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4.5 4.5"/></svg></button>
+        </div>
       </header>
-      <label class="search-label"><span class="visually-hidden">Search conversations</span><input type="search" id="conversation-search" placeholder="Search conversations" autocomplete="off"></label>
+      <label class="search-label" id="conversation-search-field" hidden><span class="visually-hidden">Search conversations</span><input type="search" id="conversation-search" placeholder="Search conversations" autocomplete="off"></label>
       <nav class="history" id="conversation-list" aria-label="Previous sessions"><p class="history-state">Loading conversations…</p></nav>
       <div class="account-area">
       <div class="account-row"><button class="account-toggle" id="account-menu-toggle" type="button" aria-expanded="false" aria-controls="account-menu"><span class="avatar" id="user-avatar" aria-hidden="true">?</span><span><strong id="current-username"></strong><small>Your account</small></span></button>
@@ -904,6 +913,8 @@ const homePage = `<!doctype html>
       const passwordToggle = document.getElementById('toggle-password');
       const conversationList = document.getElementById('conversation-list');
       const conversationSearch = document.getElementById('conversation-search');
+      const conversationSearchField = document.getElementById('conversation-search-field');
+      const conversationSearchToggle = document.getElementById('conversation-search-toggle');
       const sidebar = document.getElementById('session-sidebar');
       const sidebarToggle = document.getElementById('sidebar-toggle');
       const backdrop = document.getElementById('sidebar-backdrop');
@@ -2947,7 +2958,10 @@ const homePage = `<!doctype html>
         sidebarToggle.setAttribute('aria-label', expanded ? 'Close session navigation' : 'Open session navigation');
         backdrop.hidden = !expanded;
         updateSidebarInert();
-        if (!expanded) closeAccount(false);
+        if (!expanded) {
+          closeAccount(false);
+          if (mobile.matches) setConversationSearch(false);
+        }
         if (expanded) document.getElementById('new-chat').focus({ preventScroll: true });
         else if (restoreFocus && mobile.matches) sidebarToggle.focus();
       }
@@ -3023,7 +3037,7 @@ const homePage = `<!doctype html>
         if (!accountMenu.hidden && !event.target.closest('.account-area')) closeAccount(false);
       });
       document.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' && !event.isComposing) {
           if (!accountMenu.hidden) { closeAccount(true); event.preventDefault(); }
           else if (chatApp.classList.contains('sidebar-open')) { setSidebar(false, true); event.preventDefault(); }
         }
@@ -3152,6 +3166,25 @@ const homePage = `<!doctype html>
         setInteractionState();
       }
       conversationSearch.addEventListener('input', renderConversations);
+      function setConversationSearch(open, restoreFocus) {
+        conversationSearchField.hidden = !open;
+        conversationSearchToggle.setAttribute('aria-expanded', String(open));
+        if (!open && conversationSearch.value) {
+          conversationSearch.value = '';
+          renderConversations();
+        }
+        if (open) conversationSearch.focus({ preventScroll: true });
+        else if (restoreFocus) conversationSearchToggle.focus({ preventScroll: true });
+      }
+      conversationSearchToggle.addEventListener('click', function () {
+        setConversationSearch(conversationSearchField.hidden, true);
+      });
+      sidebar.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape' || event.isComposing || conversationSearchField.hidden || !accountMenu.hidden) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setConversationSearch(false, true);
+      });
 
       async function refreshConversations() {
         const request = ++historyRequest;
@@ -4121,6 +4154,7 @@ const homePage = `<!doctype html>
         omittedConversationMessages = 0;
         conversation.length = 0;
         conversationId = '';
+        setConversationSearch(false);
         renderConversations();
         setSidebar(false, false);
         input.value = '';
