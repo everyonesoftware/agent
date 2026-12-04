@@ -14,9 +14,10 @@ const codexAgentToolNamespace = "agent_tools"
 // The inference process shares only this owner's registered Codex credential home.
 // It has no execution environments, shell, plugins, MCP servers, or hosted web tools.
 type codexEvent struct {
-	ID     json.RawMessage
-	Method string
-	Params json.RawMessage
+	ID         json.RawMessage
+	Method     string
+	Params     json.RawMessage
+	observedAt time.Time
 }
 
 func startCodexInferenceRPC(ctx context.Context, executable, home string) (*codexUsageRPC, error) {
@@ -215,6 +216,8 @@ type codexModelSession struct {
 	usage     *RunUsage
 	reported  RunUsage
 	nextTrace []byte
+	toolWrite <-chan time.Time
+	queuedAt  time.Time
 }
 
 func newCodexModelSession(ctx context.Context, p *codexProvider, messages []chatMessage, model string) (*codexModelSession, error) {
@@ -348,8 +351,58 @@ func (s *codexModelSession) step(ctx context.Context, tools []any) (_ researchTu
 		traceTiming(ctx, "codex_turn_setup", setupStarted, nil)
 	}
 	stepStarted := time.Now()
-	defer func() { traceTiming(ctx, "codex_model_wait", stepStarted, stepErr) }()
+	var writtenAt, firstAnswer, terminalEventAt time.Time
+	var firstDeltas map[string]time.Time
+	if s.toolWrite != nil {
+		receipt, queuedAt := s.toolWrite, s.queuedAt
+		s.toolWrite = nil
+		select {
+		case writtenAt = <-receipt:
+		case <-ctx.Done():
+			stepErr = ctx.Err()
+			s.rpc.stop()
+		case <-s.rpc.done:
+			// A completed write can race with process teardown.
+			select {
+			case writtenAt = <-receipt:
+			default:
+				stepErr = errCodexUsageRPC
+				if ctx.Err() != nil {
+					stepErr = ctx.Err()
+				}
+			}
+		}
+		if stepErr != nil {
+			traceTiming(ctx, "codex_tool_write", queuedAt, stepErr)
+			return out, stepErr
+		}
+		traceTimingBetween(ctx, "codex_tool_write", queuedAt, writtenAt, nil)
+		if captureFrom(ctx) != nil {
+			firstDeltas = make(map[string]time.Time)
+		}
+	}
+	defer func() {
+		if writtenAt.IsZero() {
+			traceTiming(ctx, "codex_model_wait", stepStarted, stepErr)
+			return
+		}
+		ended := terminalEventAt
+		if ended.IsZero() {
+			ended = time.Now()
+		} else if ended.Before(writtenAt) {
+			ended = writtenAt
+		}
+		if firstAnswer.IsZero() || len(out.Calls) > 0 {
+			traceTimingBetween(ctx, "codex_after_tool_wait", writtenAt, ended, stepErr)
+			return
+		}
+		traceTimingBetween(ctx, "codex_first_answer", writtenAt, firstAnswer, nil)
+		traceTimingBetween(ctx, "codex_answer_completion", firstAnswer, ended, stepErr)
+	}()
 	for {
+		// An event-driven return ends at that event's arrival, even if validation
+		// rejects it. Cancellation or transport closure uses local return time.
+		terminalEventAt = time.Time{}
 		select {
 		case <-ctx.Done():
 			s.rpc.stop()
@@ -360,6 +413,7 @@ func (s *codexModelSession) step(ctx context.Context, tools []any) (_ researchTu
 			}
 			return out, errCodexUsageRPC
 		case e := <-s.rpc.events:
+			terminalEventAt = e.observedAt
 			var p struct {
 				ThreadID  string          `json:"threadId"`
 				TurnID    string          `json:"turnId"`
@@ -368,7 +422,9 @@ func (s *codexModelSession) step(ctx context.Context, tools []any) (_ researchTu
 				Namespace *string         `json:"namespace"`
 				Arguments json.RawMessage `json:"arguments"`
 				Delta     string          `json:"delta"`
+				ItemID    string          `json:"itemId"`
 				Item      struct {
+					ID    string `json:"id"`
 					Type  string `json:"type"`
 					Text  string `json:"text"`
 					Phase string `json:"phase"`
@@ -423,6 +479,9 @@ func (s *codexModelSession) step(ctx context.Context, tools []any) (_ researchTu
 					s.rpc.stop()
 					return out, errResearchProtocol
 				}
+				if firstDeltas != nil && firstAnswer.IsZero() && p.ThreadID == s.thread && p.TurnID == s.turn && p.ItemID != "" && len(p.ItemID) <= 256 && strings.TrimSpace(p.Delta) != "" && len(firstDeltas) < 64 && firstDeltas[p.ItemID].IsZero() {
+					firstDeltas[p.ItemID] = e.observedAt
+				}
 			case "thread/tokenUsage/updated":
 				u := p.TokenUsage.Total
 				if u.Input < s.reported.InputTokens || u.Output < s.reported.OutputTokens || u.Total < s.reported.TotalTokens {
@@ -435,6 +494,20 @@ func (s *codexModelSession) step(ctx context.Context, tools []any) (_ researchTu
 					if len(out.Text) > outputLimit {
 						return out, errResearchProtocol
 					}
+					if firstDeltas != nil && firstAnswer.IsZero() && p.ThreadID == s.thread && p.TurnID == s.turn && strings.TrimSpace(p.Item.Text) != "" {
+						// Only the completed item confirms that earlier deltas were answer text.
+						firstAnswer = firstDeltas[p.Item.ID]
+						if firstAnswer.IsZero() {
+							firstAnswer = e.observedAt
+						}
+						// Pipe reads and write completion are observed on different goroutines.
+						if !firstAnswer.IsZero() && firstAnswer.Before(writtenAt) {
+							firstAnswer = writtenAt
+						}
+					}
+				}
+				if p.ThreadID == s.thread && p.TurnID == s.turn {
+					delete(firstDeltas, p.Item.ID)
 				}
 			case "turn/completed":
 				if p.Turn.ID != s.turn {
@@ -490,7 +563,7 @@ func (s *codexModelSession) consumeUsage() *RunUsage {
 func (s *codexModelSession) reject(id json.RawMessage) {
 	b, _ := json.Marshal(map[string]any{"id": id, "error": map[string]any{"code": -32601, "message": "Capability not available"}})
 	select {
-	case s.rpc.writes <- append(b, '\n'):
+	case s.rpc.writes <- codexWrite{line: append(b, '\n')}:
 	default:
 		s.rpc.stop()
 	}
@@ -513,9 +586,12 @@ func (s *codexModelSession) result(call researchCall, output string) error {
 		return errCodexUsageRPC
 	default:
 	}
+	receipt := make(chan time.Time, 1)
+	queuedAt := time.Now()
 	select {
-	case s.rpc.writes <- append(b, '\n'):
+	case s.rpc.writes <- codexWrite{line: append(b, '\n'), written: receipt}:
 		// This is local queue acceptance, not a transport write or provider acknowledgment.
+		s.toolWrite, s.queuedAt = receipt, queuedAt
 		return nil
 	case <-s.rpc.done:
 		return errCodexUsageRPC

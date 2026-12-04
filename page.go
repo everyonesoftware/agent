@@ -1082,6 +1082,10 @@ const homePage = `<!doctype html>
           web_search:'Web search tool', web_fetch:'Public page retrieval tool',
           brave_headers:'Brave request to response headers', tool_result:'Staging tool result for the next request',
           codex_tool_result:'Codex tool result handoff to local queue',
+          codex_tool_write:'Tool result queue to local Codex pipe write',
+          codex_first_answer:'Local write to first observed answer text',
+          codex_answer_completion:'First observed answer text to turn completion',
+          codex_after_tool_wait:'Waiting for next Codex tool call or turn outcome',
           conversation_save:'Saving the conversation',
         };
         const validMS = value => Number.isSafeInteger(value) && value >= 0;

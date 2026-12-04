@@ -240,6 +240,16 @@ func startRunTiming(ctx context.Context, stage string) func(error) {
 }
 
 func (c *runCapture) recordTiming(index int, stage string, started time.Time, err error) {
+	c.recordTimingBetween(index, stage, started, time.Now(), err)
+}
+
+func traceTimingBetween(ctx context.Context, stage string, started, ended time.Time, err error) {
+	if c := captureFrom(ctx); c != nil {
+		c.recordTimingBetween(len(c.run.Timings), stage, started, ended, err)
+	}
+}
+
+func (c *runCapture) recordTimingBetween(index int, stage string, started, ended time.Time, err error) {
 	if len(c.run.Timings) >= 64 {
 		return
 	}
@@ -250,7 +260,7 @@ func (c *runCapture) recordTiming(index int, stage string, started time.Time, er
 			state = "cancelled"
 		}
 	}
-	timing := RunTiming{stage, started.Sub(c.run.StartedAt).Milliseconds(), time.Since(started).Milliseconds(), state}
+	timing := RunTiming{stage, started.Sub(c.run.StartedAt).Milliseconds(), ended.Sub(started).Milliseconds(), state}
 	c.run.Timings = append(c.run.Timings, timing)
 	copy(c.run.Timings[index+1:], c.run.Timings[index:])
 	c.run.Timings[index] = timing

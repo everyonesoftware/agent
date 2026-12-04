@@ -75,7 +75,11 @@ function fixtureRun(id, state = 'completed', messages = [{role:'user',content:'P
       {stage:'web_search',offset_ms:905,duration_ms:0,state:'completed'},
       {stage:'brave_headers',offset_ms:905,duration_ms:0,state:'failed'},
       {stage:'codex_tool_result',offset_ms:905,duration_ms:0,state:'completed'},
-      {stage:'codex_tool_result',offset_ms:906,duration_ms:0,state:'failed'}]} : {}),
+      {stage:'codex_tool_write',offset_ms:905,duration_ms:1,state:'completed'},
+      {stage:'codex_first_answer',offset_ms:906,duration_ms:1000,state:'completed'},
+      {stage:'codex_answer_completion',offset_ms:1906,duration_ms:300,state:'completed'},
+      {stage:'codex_tool_result',offset_ms:2207,duration_ms:0,state:'failed'},
+      {stage:'codex_after_tool_wait',offset_ms:2208,duration_ms:80,state:'failed'}]} : {}),
     request:{model:'test-one',messages:[{role:'system',content:'Current date: 2026-11-11.'},...messages]},
     response:state==='running'?undefined:{text:'<script>window.traceExecuted=true</script> <img src=x onerror=alert(1)>'},
     error:state==='failed'?'Fixture provider failure.':undefined,
@@ -448,7 +452,11 @@ try {
     'Web search tool', '0 ms · +905 ms',
     'Brave request to response headers', '0 ms · +905 ms · Failed',
     'Codex tool result handoff to local queue', '0 ms · +905 ms · Queue accepted',
-    'Codex tool result handoff to local queue', '0 ms · +906 ms · Failed',
+    'Tool result queue to local Codex pipe write', '1 ms · +905 ms',
+    'Local write to first observed answer text', '1.00 s · +906 ms',
+    'First observed answer text to turn completion', '300 ms · +1.91 s',
+    'Codex tool result handoff to local queue', '0 ms · +2.21 s · Failed',
+    'Waiting for next Codex tool call or turn outcome', '80 ms · +2.21 s · Failed',
   ]);
   ok(await visible('#run-copy-timeline'), 'Timeline has a copy icon');
   await cdp('Browser.grantPermissions',{origin,permissions:['clipboardReadWrite','clipboardSanitizedWrite']});
@@ -457,9 +465,11 @@ try {
   ok(await js("(() => {const b=document.querySelector('#run-copy-timeline'), plate=getComputedStyle(b,'::before'); return b.hasAttribute('data-copied') && getComputedStyle(b.querySelector('.run-copy-check')).opacity==='1' && plate.width==='24px' && plate.opacity==='1' && b.getBoundingClientRect().width===44;})()"), 'Confirmed copy shows a checkmark on a compact fill without shrinking the target');
   await expectEventually("document.querySelector('#run-copy-timeline .run-copy-check').getAnimations().some(a=>a.effect.getTiming().duration===780)", 'Checkmark did not begin the slow crossfade');
   ok(await js("(() => {const b=document.querySelector('#run-copy-timeline'), animations=[...b.querySelectorAll('.run-copy-glyph,.run-copy-check')].flatMap(n=>n.getAnimations()); if(animations.length!==2)return false; for(const a of animations){a.pause();a.currentTime=390;} const both=[...b.querySelectorAll('.run-copy-glyph,.run-copy-check')].every(n=>{const x=Number(getComputedStyle(n).opacity);return x>0&&x<1;}); for(const a of animations)a.finish(); return both;})()"), 'Both marks are visible midway through the 780 ms crossfade');
-  const timelineCopy = await js('navigator.clipboard.readText()');
+  const readInspectorClipboard = async () => (await js('navigator.clipboard.readText()')).replaceAll('\r\n', '\n');
+  const timelineCopy = await readInspectorClipboard();
   assert.match(timelineCopy, /^Run Inspector — Timeline\n[\s\S]*Context prepared[\s\S]*0 tools available/);
   assert.match(timelineCopy, /Server timings[\s\S]*Waiting for search approval[\s\S]*700 ms[\s\S]*Web search tool[\s\S]*0 ms[\s\S]*Brave request to response headers[\s\S]*Failed/);
+  assert.match(timelineCopy, /Tool result queue to local Codex pipe write[\s\S]*Local write to first observed answer text[\s\S]*First observed answer text to turn completion/);
   assert.doesNotMatch(timelineCopy, /View context|Sanitized response|Plan a quiet week\./);
   await click('#run-tab-context');
   ok(await js("document.querySelector('#run-view-context').textContent.includes('2026-11-11') && document.querySelector('#run-view-context').textContent.includes('America/Los_Angeles') && document.querySelector('#run-view-context').textContent.includes('Missing knowledge')"), 'Context tab exposes server date, timezone, and baseline instructions');
@@ -468,7 +478,7 @@ try {
   await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',text:'\r',windowsVirtualKeyCode:13});
   await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
   await expectEventually("document.querySelector('#run-copy-context-status').textContent==='Context copied.'", 'Copy did not write to the clipboard');
-  const contextCopy = await js('navigator.clipboard.readText()');
+  const contextCopy = await readInspectorClipboard();
   assert.match(contextCopy, /Current date: 2026-11-11/);
   assert.match(contextCopy, /Tools: None available/);
   assert.match(contextCopy, /Baseline instructions\n.*Missing knowledge/);
@@ -491,7 +501,7 @@ try {
   ok(await js("(() => {const b=document.querySelector('#run-copy-model');return b.hasAttribute('data-copied')&&getComputedStyle(b.querySelector('.run-copy-check')).transitionDuration==='0s';})()"), 'Reduced motion keeps the checkmark and removes its transition');
   await expectEventually("!document.querySelector('#run-copy-model').hasAttribute('data-copied')", 'Reduced-motion checkmark did not reset');
   await cdp('Emulation.setEmulatedMedia',{features:[]});
-  const modelCopy = await js('navigator.clipboard.readText()');
+  const modelCopy = await readInspectorClipboard();
   assert.match(modelCopy, /^Run Inspector — Model call\n[\s\S]*Provider:[\s\S]*Sanitized request\n[\s\S]*Plan a quiet week\.[\s\S]*Sanitized response\n[\s\S]*<script>/);
   assert.doesNotMatch(modelCopy, /Messages included in the model context|Context prepared/);
   ok(await js("!document.querySelector('#run-request').open && !document.querySelector('#run-response').open"), 'Copy includes both payloads without opening either disclosure');
@@ -507,7 +517,7 @@ try {
   ok(await visible('#run-truncation') && await js("document.querySelector('#run-context-values').textContent.includes('Excluded before inference8') && document.querySelector('#run-context-values').textContent.includes('Excluded from capture2')"), 'Context warns about incomplete capture and distinguishes inference omissions from trace-only omissions');
   await click('#run-copy-context');
   await expectEventually("document.querySelector('#run-copy-context-status').textContent==='Context copied.'", 'Truncated context did not copy');
-  const truncatedCopy = await js('navigator.clipboard.readText()');
+  const truncatedCopy = await readInspectorClipboard();
   assert.match(truncatedCopy, /Excluded before inference: 8\nExcluded from capture: 2/);
   assert.match(truncatedCopy, /Some context was omitted from the captured trace/);
   assert.match(truncatedCopy, /Project\nA synthetic project preference\./);

@@ -22,6 +22,11 @@ type usageRPC interface {
 	Close() error
 }
 
+type codexWrite struct {
+	line    []byte
+	written chan<- time.Time // Optional buffered receipt for a complete local pipe write.
+}
+
 type codexUsageRPC struct {
 	inference  bool
 	events     chan codexEvent
@@ -31,7 +36,7 @@ type codexUsageRPC struct {
 	mu         sync.Mutex
 	nextID     uint64
 	pending    map[uint64]chan json.RawMessage
-	writes     chan []byte
+	writes     chan codexWrite
 	done       chan struct{}
 	reaped     chan struct{}
 	readerDone chan struct{}
@@ -92,7 +97,7 @@ func startCodexProtocolCommand(ctx context.Context, cmd *exec.Cmd, inference boo
 		stdout.Close()
 		return nil, errCodexUsageRPC
 	}
-	r := &codexUsageRPC{inference: inference, events: make(chan codexEvent, 128), cmd: cmd, stdin: stdin, stdout: stdout, pending: make(map[uint64]chan json.RawMessage), writes: make(chan []byte, 64), done: make(chan struct{}), reaped: make(chan struct{}), readerDone: make(chan struct{}), writerDone: make(chan struct{})}
+	r := &codexUsageRPC{inference: inference, events: make(chan codexEvent, 128), cmd: cmd, stdin: stdin, stdout: stdout, pending: make(map[uint64]chan json.RawMessage), writes: make(chan codexWrite, 64), done: make(chan struct{}), reaped: make(chan struct{}), readerDone: make(chan struct{}), writerDone: make(chan struct{})}
 	go func() { _ = cmd.Wait(); r.stop(); close(r.reaped) }()
 	go r.read()
 	go r.write()
@@ -104,7 +109,7 @@ func startCodexProtocolCommand(ctx context.Context, cmd *exec.Cmd, inference boo
 	}
 	message, _ := json.Marshal(map[string]any{"method": "initialized", "params": map[string]any{}})
 	select {
-	case r.writes <- append(message, '\n'):
+	case r.writes <- codexWrite{line: append(message, '\n')}:
 	case <-r.done:
 		r.Close()
 		return nil, errCodexUsageRPC
@@ -180,7 +185,7 @@ func (r *codexUsageRPC) call(ctx context.Context, method string, params, result 
 		return errCodexUsageRPC
 	}
 	select {
-	case r.writes <- append(message, '\n'):
+	case r.writes <- codexWrite{line: append(message, '\n')}:
 	case <-r.done:
 		return errCodexUsageRPC
 	case <-ctx.Done():
@@ -239,7 +244,7 @@ func (r *codexUsageRPC) read() {
 		if response.Method != "" {
 			if r.inference {
 				select {
-				case r.events <- codexEvent{ID: response.ID, Method: response.Method, Params: append(json.RawMessage(nil), response.Params...)}:
+				case r.events <- codexEvent{ID: response.ID, Method: response.Method, Params: append(json.RawMessage(nil), response.Params...), observedAt: time.Now()}:
 				case <-r.done:
 					return
 				default:
@@ -251,7 +256,7 @@ func (r *codexUsageRPC) read() {
 				// No tools, approval, or token-refresh requests are supported.
 				message, _ := json.Marshal(map[string]any{"id": response.ID, "error": map[string]any{"code": -32601, "message": "Method not supported"}})
 				select {
-				case r.writes <- append(message, '\n'):
+				case r.writes <- codexWrite{line: append(message, '\n')}:
 				case <-r.done:
 					return
 				default:
@@ -281,9 +286,12 @@ func (r *codexUsageRPC) write() {
 	for {
 		select {
 		case message := <-r.writes:
-			if _, err := r.stdin.Write(message); err != nil {
+			if n, err := r.stdin.Write(message.line); err != nil || n != len(message.line) {
 				r.stop()
 				return
+			}
+			if message.written != nil {
+				message.written <- time.Now()
 			}
 		case <-r.done:
 			return

@@ -86,9 +86,9 @@ func TestCodexInferenceHelper(t *testing.T) {
 				event("error", map[string]any{"threadId": "thread-fixture", "turnId": "turn-fixture", "willRetry": false, "error": map[string]any{"message": "provider-secret", "codexErrorInfo": "unauthorized"}})
 			case "failure":
 				event("turn/completed", map[string]any{"threadId": "thread-fixture", "turn": map[string]any{"id": "turn-fixture", "status": "failed", "error": map[string]any{"message": "provider-secret"}}})
-			case "research", "wrong-tool-namespace", "missing-tool-namespace":
+			case "research", "research-timing", "wrong-tool-namespace", "missing-tool-namespace":
 				params := map[string]any{"threadId": "thread-fixture", "turnId": "turn-fixture", "callId": "fetch-call", "tool": "web_fetch", "arguments": map[string]string{"url": "https://example.com/evidence"}}
-				if mode == "research" {
+				if mode == "research" || mode == "research-timing" {
 					params["namespace"] = "agent_tools"
 				} else if mode == "wrong-tool-namespace" {
 					params["namespace"] = "functions"
@@ -103,9 +103,18 @@ func TestCodexInferenceHelper(t *testing.T) {
 				finish()
 			}
 		case "":
-			if mode == "research" {
+			if mode == "research" || mode == "research-timing" {
 				if len(m.Result) == 0 {
 					os.Exit(5)
+				}
+				if mode == "research-timing" {
+					for _, id := range []string{"commentary", "answer"} {
+						event("item/agentMessage/delta", map[string]any{"threadId": "thread-fixture", "turnId": "turn-fixture", "itemId": id, "delta": "fixture text"})
+						if id == "commentary" {
+							event("item/completed", map[string]any{"threadId": "thread-fixture", "turnId": "turn-fixture", "item": map[string]string{"type": "agentMessage", "id": id, "phase": "commentary", "text": "fixture text"}})
+						}
+						time.Sleep(60 * time.Millisecond)
+					}
 				}
 				finish()
 			} else if mode == "malicious" {
@@ -247,16 +256,101 @@ func TestCodexResearchStructuredToolRoundtrip(t *testing.T) {
 	}
 }
 
+func TestCodexPostToolTimingUsesFinalAnswerDelta(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestCodexInferenceHelper$")
+	cmd.Env = append(os.Environ(), "GO_CODEX_INFERENCE_HELPER=1", "GO_CODEX_INFERENCE_MODE=research-timing")
+	transport, err := startCodexProtocolCommand(ctx, cmd, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer transport.Close()
+	s := &codexModelSession{rpc: transport.(*codexUsageRPC), messages: []chatMessage{{Role: "user", Content: "Read https://example.com/evidence"}}, model: "codex-fixture", pending: make(map[string]json.RawMessage), tools: make(map[string]bool)}
+	first, err := s.step(ctx, researchTools(false, false))
+	if err != nil || len(first.Calls) != 1 {
+		t.Fatalf("tool request: %+v %v", first, err)
+	}
+	capture := &runCapture{run: Run{StartedAt: time.Now()}}
+	if err := s.result(first.Calls[0], `{"fixture":true}`); err != nil {
+		t.Fatal(err)
+	}
+	final, err := s.step(context.WithValue(ctx, runContextKey{}, capture), nil)
+	if err != nil || final.Text != "Codex fixture answer" {
+		t.Fatalf("final answer: %+v %v", final, err)
+	}
+	got := capture.run.Timings
+	if len(got) != 3 || got[0].Stage != "codex_tool_write" || got[1].Stage != "codex_first_answer" || got[2].Stage != "codex_answer_completion" {
+		t.Fatalf("missing post-tool breakdown: %+v", got)
+	}
+	for i, v := range got {
+		if v.State != "completed" || v.OffsetMS < 0 || v.DurationMS < 0 || (i > 0 && (v.OffsetMS-got[i-1].OffsetMS-got[i-1].DurationMS < 0 || v.OffsetMS-got[i-1].OffsetMS-got[i-1].DurationMS > 1)) {
+			t.Fatalf("invalid or noncontiguous timing: %+v", got)
+		}
+	}
+	if got[1].DurationMS < 45 || got[2].DurationMS < 45 {
+		t.Fatalf("first answer should come after commentary and before the completed item: %+v", got)
+	}
+}
+
+func TestCodexPostToolTimingEndsWhenEventReachesPipe(t *testing.T) {
+	for _, outcome := range []string{"answer", "next-tool", "rejected-tool"} {
+		t.Run(outcome, func(t *testing.T) {
+			start := time.Now().Add(-time.Second)
+			receipt := make(chan time.Time, 1)
+			receipt <- start.Add(10 * time.Millisecond)
+			events := make(chan codexEvent, 2)
+			var wantErr error
+			if outcome != "answer" {
+				namespace := codexAgentToolNamespace
+				if outcome == "rejected-tool" {
+					namespace, wantErr = "unregistered", errResearchDenied
+				}
+				events <- codexEvent{ID: json.RawMessage(`1`), Method: "item/tool/call", Params: json.RawMessage(fmt.Sprintf(`{"threadId":"thread","turnId":"turn","callId":"next","namespace":%q,"tool":"web_fetch","arguments":{}}`, namespace)), observedAt: start.Add(50 * time.Millisecond)}
+			} else {
+				events <- codexEvent{Method: "item/completed", Params: json.RawMessage(`{"threadId":"thread","turnId":"turn","item":{"type":"agentMessage","phase":"final_answer","text":"answer"}}`), observedAt: start.Add(30 * time.Millisecond)}
+				events <- codexEvent{Method: "turn/completed", Params: json.RawMessage(`{"threadId":"thread","turn":{"id":"turn","status":"completed"}}`), observedAt: start.Add(50 * time.Millisecond)}
+			}
+			s := &codexModelSession{rpc: &codexUsageRPC{events: events, writes: make(chan codexWrite, 1)}, started: true, thread: "thread", turn: "turn", queuedAt: start, toolWrite: receipt, tools: map[string]bool{"web_fetch": true}, pending: make(map[string]json.RawMessage)}
+			capture := &runCapture{run: Run{StartedAt: start}}
+			if _, err := s.step(context.WithValue(context.Background(), runContextKey{}, capture), nil); err != wantErr {
+				t.Fatalf("step error = %v, want %v", err, wantErr)
+			}
+			got := capture.run.Timings
+			if len(got) < 2 || got[len(got)-1].OffsetMS+got[len(got)-1].DurationMS != 50 {
+				t.Fatalf("timing included delay after pipe read: %+v", got)
+			}
+		})
+	}
+}
+
+func TestCodexMissingPipeWriteDoesNotConsumeBufferedEvents(t *testing.T) {
+	rpc := &codexUsageRPC{writes: make(chan codexWrite, 1), events: make(chan codexEvent, 1), done: make(chan struct{})}
+	s := &codexModelSession{rpc: rpc, started: true, pending: map[string]json.RawMessage{"tool": json.RawMessage(`1`)}}
+	capture := &runCapture{run: Run{StartedAt: time.Now()}}
+	if err := s.result(researchCall{ID: "tool", Name: "web_fetch"}, `{"fixture":true}`); err != nil {
+		t.Fatal(err)
+	}
+	rpc.events <- codexEvent{Method: "turn/completed"}
+	close(rpc.done)
+	if _, err := s.step(context.WithValue(context.Background(), runContextKey{}, capture), nil); err != errCodexUsageRPC {
+		t.Fatalf("an unwritten result must fail the step: %v", err)
+	}
+	if got := capture.run.Timings; len(got) != 1 || got[0].Stage != "codex_tool_write" || got[0].State != "failed" || len(rpc.events) != 1 {
+		t.Fatalf("missing failed write or consumed an event: timings=%+v pending events=%d", got, len(rpc.events))
+	}
+}
+
 func TestCodexToolResultQueueAcceptance(t *testing.T) {
-	rpc := &codexUsageRPC{writes: make(chan []byte, 1), done: make(chan struct{})}
+	rpc := &codexUsageRPC{writes: make(chan codexWrite, 1), done: make(chan struct{})}
 	session := &codexModelSession{rpc: rpc, pending: map[string]json.RawMessage{"first": json.RawMessage(`1`), "second": json.RawMessage(`2`)}}
 	if err := session.result(researchCall{ID: "first", Name: "web_fetch"}, `{"fixture":true}`); err != nil {
 		t.Fatalf("local queue refused result: %v", err)
 	}
 	select {
 	case queued := <-rpc.writes:
-		if !strings.Contains(string(queued), `"id":1`) || !strings.Contains(string(queued), `"success":true`) {
-			t.Fatalf("invalid queued result: %s", queued)
+		if !strings.Contains(string(queued.line), `"id":1`) || !strings.Contains(string(queued.line), `"success":true`) {
+			t.Fatalf("invalid queued result: %s", queued.line)
 		}
 	default:
 		t.Fatal("acceptance reported without queueing the result")

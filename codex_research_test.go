@@ -75,7 +75,7 @@ func TestCodexResearchConsentMemoryBoundaryAndTrace(t *testing.T) {
 		lastOffset = timing.OffsetMS
 		stages = append(stages, timing.Stage)
 	}
-	if got := strings.Join(stages, ","); got != "context_setup,codex_connection,codex_models,codex_turn_setup,codex_model_wait,web_fetch,codex_tool_result,codex_model_wait,conversation_save" {
+	if got := strings.Join(stages, ","); got != "context_setup,codex_connection,codex_models,codex_turn_setup,codex_model_wait,web_fetch,codex_tool_result,codex_tool_write,codex_first_answer,codex_answer_completion,conversation_save" {
 		t.Fatalf("unexpected timing stages: %q", got)
 	}
 	replay := researchRequest(mux, f.cookie, "POST", "/api/chat", researchWithTask(payload, id))
