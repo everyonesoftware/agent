@@ -39,6 +39,12 @@ type RunEvent struct {
 	At     time.Time `json:"at"`
 	State  string    `json:"state"`
 }
+type RunTiming struct {
+	Stage      string `json:"stage"`
+	OffsetMS   int64  `json:"offset_ms"`
+	DurationMS int64  `json:"duration_ms"`
+	State      string `json:"state"`
+}
 type RunUsage struct {
 	InputTokens  int `json:"input_tokens"`
 	OutputTokens int `json:"output_tokens"`
@@ -59,6 +65,7 @@ type Run struct {
 	Model                string                 `json:"model"`
 	Context              RunContext             `json:"context"`
 	Events               []RunEvent             `json:"events"`
+	Timings              []RunTiming            `json:"timings,omitempty"`
 	Request              any                    `json:"request,omitempty"`
 	Response             any                    `json:"response,omitempty"`
 	RequestTruncated     bool                   `json:"request_truncated"`
@@ -211,6 +218,43 @@ func captureFrom(ctx context.Context) *runCapture {
 	c, _ := ctx.Value(runContextKey{}).(*runCapture)
 	return c
 }
+
+// Record only fixed stage labels, without a new write on the request path.
+// The chat goroutine's existing trace checkpoints persist these measurements.
+func traceTiming(ctx context.Context, stage string, started time.Time, err error) {
+	c := captureFrom(ctx)
+	if c != nil {
+		c.recordTiming(len(c.run.Timings), stage, started, err)
+	}
+}
+
+// Remember the start position of a parent span so completed child spans can
+// follow it in the trace even when both start in the same recorded millisecond.
+func startRunTiming(ctx context.Context, stage string) func(error) {
+	c := captureFrom(ctx)
+	if c == nil {
+		return func(error) {}
+	}
+	index, started := len(c.run.Timings), time.Now()
+	return func(err error) { c.recordTiming(index, stage, started, err) }
+}
+
+func (c *runCapture) recordTiming(index int, stage string, started time.Time, err error) {
+	if len(c.run.Timings) >= 64 {
+		return
+	}
+	state := "completed"
+	if err != nil {
+		state = "failed"
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			state = "cancelled"
+		}
+	}
+	timing := RunTiming{stage, started.Sub(c.run.StartedAt).Milliseconds(), time.Since(started).Milliseconds(), state}
+	c.run.Timings = append(c.run.Timings, timing)
+	copy(c.run.Timings[index+1:], c.run.Timings[index:])
+	c.run.Timings[index] = timing
+}
 func traceRequest(ctx context.Context, provider, model string, body []byte) {
 	if c := captureFrom(ctx); c != nil {
 		c.run.Provider = provider
@@ -230,7 +274,7 @@ func traceRequest(ctx context.Context, provider, model string, body []byte) {
 		} else {
 			c.run.RequestTruncated = true
 		}
-		c.run.Events = append(c.run.Events, RunEvent{"provider", "Model request sent", time.Now(), "running"})
+		c.run.Events = append(c.run.Events, RunEvent{"provider", "Model request captured before dispatch", time.Now(), "running"})
 		c.persist()
 	}
 }
@@ -265,7 +309,7 @@ func (c *runCapture) finish(reply string, err error) {
 	c.run.FinishedAt = &now
 	c.run.DurationMS = now.Sub(c.run.StartedAt).Milliseconds()
 	c.run.State = "completed"
-	detail := "Reply generated"
+	detail := "Reply generated and run finalized"
 	for i := range c.run.Events {
 		if c.run.Events[i].State == "running" {
 			c.run.Events[i].State = "completed"

@@ -304,7 +304,13 @@ func (w *researchWeb) search(ctx context.Context, query string) (string, error) 
 		}
 		return "", errors.New("Brave Search request cancelled before dispatch")
 	}
+	httpStarted := time.Now()
 	resp, err := client.Do(req)
+	httpErr := err
+	if httpErr == nil && resp.StatusCode != http.StatusOK {
+		httpErr = &researchSearchError{status: resp.StatusCode}
+	}
+	traceTiming(ctx, "brave_headers", httpStarted, httpErr)
 	// Settle at the HTTP boundary, not after parsing: a 2xx still counts when
 	// its body is unreadable. A redirect refusal has a definitive failed status.
 	observedAt := time.Now().UTC()

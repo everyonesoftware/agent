@@ -225,11 +225,15 @@ func newCodexModelSession(ctx context.Context, p *codexProvider, messages []chat
 	if err != nil || profile == "" {
 		return nil, errChatGPTNotConnected
 	}
+	started := time.Now()
 	rpc, close, err := p.auth.codexTransport(ctx, profile)
+	traceTiming(ctx, "codex_connection", started, err)
 	if err != nil {
 		return nil, err
 	}
+	started = time.Now()
 	models, err := codexListModels(ctx, rpc)
+	traceTiming(ctx, "codex_models", started, err)
 	if err != nil {
 		close()
 		return nil, err
@@ -246,7 +250,7 @@ func newCodexModelSession(ctx context.Context, p *codexProvider, messages []chat
 	}
 	return &codexModelSession{rpc: rpc, close: close, messages: messages, model: model, pending: make(map[string]json.RawMessage), tools: make(map[string]bool)}, nil
 }
-func (s *codexModelSession) step(ctx context.Context, tools []any) (researchTurn, error) {
+func (s *codexModelSession) step(ctx context.Context, tools []any) (_ researchTurn, stepErr error) {
 	var out researchTurn
 	outputLimit := 1 << 20
 	if len(tools) > 0 {
@@ -257,6 +261,12 @@ func (s *codexModelSession) step(ctx context.Context, tools []any) (researchTurn
 		traceResearchModelStart(ctx, "chatgpt", s.model, s.nextTrace)
 	}
 	if !s.started {
+		setupStarted := time.Now()
+		defer func() {
+			if !s.started {
+				traceTiming(ctx, "codex_turn_setup", setupStarted, stepErr)
+			}
+		}()
 		dynamic, functions := []any{}, []any{}
 		for _, tool := range tools {
 			wrapped, ok := tool.(map[string]any)
@@ -335,7 +345,10 @@ func (s *codexModelSession) step(ctx context.Context, tools []any) (researchTurn
 		}
 		s.turn = turn.Turn.ID
 		s.started = true
+		traceTiming(ctx, "codex_turn_setup", setupStarted, nil)
 	}
+	stepStarted := time.Now()
+	defer func() { traceTiming(ctx, "codex_model_wait", stepStarted, stepErr) }()
 	for {
 		select {
 		case <-ctx.Done():
@@ -482,19 +495,32 @@ func (s *codexModelSession) reject(id json.RawMessage) {
 		s.rpc.stop()
 	}
 }
-func (s *codexModelSession) result(call researchCall, output string) {
+func (s *codexModelSession) result(call researchCall, output string) error {
 	s.nextTrace, _ = json.Marshal(map[string]any{"model": s.model, "tool_result": map[string]any{"call_id": call.ID, "name": call.Name, "output": output}})
 	id, ok := s.pending[call.ID]
 	if !ok {
 		s.rpc.stop()
-		return
+		return errCodexUsageRPC
 	}
 	delete(s.pending, call.ID)
-	b, _ := json.Marshal(map[string]any{"id": id, "result": map[string]any{"success": true, "contentItems": []any{map[string]any{"type": "inputText", "text": output}}}})
+	b, err := json.Marshal(map[string]any{"id": id, "result": map[string]any{"success": true, "contentItems": []any{map[string]any{"type": "inputText", "text": output}}}})
+	if err != nil {
+		s.rpc.stop()
+		return errCodexUsageRPC
+	}
+	select {
+	case <-s.rpc.done:
+		return errCodexUsageRPC
+	default:
+	}
 	select {
 	case s.rpc.writes <- append(b, '\n'):
+		// This is local queue acceptance, not a transport write or provider acknowledgment.
+		return nil
 	case <-s.rpc.done:
+		return errCodexUsageRPC
 	default:
 		s.rpc.stop()
+		return errCodexUsageRPC
 	}
 }

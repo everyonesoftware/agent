@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -72,13 +73,16 @@ func (s *researchService) authorizeSearch(ctx context.Context, t *researchTask, 
 		s.mu.Unlock()
 		return "search_" + scope, nil
 	}
+	started := time.Now()
 	p := &pendingResearchSearch{ID: uuid.NewString(), Query: query, approved: make(chan string, 1), done: ctx.Done()}
 	t.PendingSearch = p
 	s.mu.Unlock()
 	select {
 	case scope := <-p.approved:
+		traceTiming(ctx, "search_permission", started, nil)
 		return "search_" + scope, s.check(ctx, t)
 	case <-ctx.Done():
+		traceTiming(ctx, "search_permission", started, ctx.Err())
 		return "", ctx.Err()
 	}
 }

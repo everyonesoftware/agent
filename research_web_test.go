@@ -115,7 +115,11 @@ func TestResearchBraveSearch(t *testing.T) {
 	if !w.searchAvailable() || w.searchProvider() != "Brave Search" {
 		t.Fatal("provider unavailable")
 	}
-	out, err := w.search(context.Background(), "test query")
+	capture := &runCapture{run: Run{StartedAt: time.Now()}}
+	ctx := context.WithValue(context.Background(), runContextKey{}, capture)
+	finishToolTiming := startRunTiming(ctx, "web_search")
+	out, err := w.search(ctx, "test query")
+	finishToolTiming(err)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,6 +131,10 @@ func TestResearchBraveSearch(t *testing.T) {
 	}
 	if len(got.Results) != 1 || got.Results[0].URL != "https://example.com/a" || got.Results[0].Description != "A snippet" {
 		t.Fatalf("incorrect search output: %s", out)
+	}
+	if timings := capture.run.Timings; len(timings) != 2 || timings[0].Stage != "web_search" || timings[1].Stage != "brave_headers" ||
+		timings[0].OffsetMS > timings[1].OffsetMS || timings[0].State != "completed" || timings[1].State != "completed" {
+		t.Fatalf("web search should precede its nested Brave HTTP timing: %+v", timings)
 	}
 	for _, q := range []string{"", strings.Repeat("a", 401)} {
 		if _, err := w.search(context.Background(), q); err == nil {

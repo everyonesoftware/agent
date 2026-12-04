@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { spawnTestBrowser, waitForTestBrowser, stopTestBrowser } from './browser-launcher.mjs';
-import { inspectRunFromMenu } from './inspect-run-menu.mjs';
+import { inspectRun } from './inspect-run.mjs';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -112,7 +112,7 @@ try {
   await eventual("document.querySelector('#model-select')?.value==='fixture-model' && !document.querySelector('#chat-app').hidden",'Authenticated model selection missing');
   await js("(() => {document.querySelector('#message-input').value='Explain the supplied current date and your available capabilities.';document.querySelector('#chat-form').requestSubmit();})()");
   await until(()=>releaseProvider,'Provider request missing');
-  await inspectRunFromMenu(js);
+  await inspectRun(js);
   await eventual("document.querySelector('#run-state').textContent==='Running'",'Real running trace missing');
   const runID=await js("document.querySelector('.inspect-run').dataset.runId");
   assert.match(runID,/^[a-f0-9-]{36}$/);
@@ -129,9 +129,12 @@ try {
   const completed=await getRun();
   assert.equal(completed.data.run.state,'completed');
   assert.ok(completed.data.run.finished_at); assert.ok(completed.data.run.duration_ms>=0);
+  assert.deepEqual(completed.data.run.timings.map(t=>t.stage), ['context_setup','model_step','conversation_save']);
+  assert.ok(completed.data.run.timings.every(t=>t.state==='completed' && t.duration_ms>=0 && t.offset_ms+t.duration_ms<=completed.data.run.duration_ms));
+  await eventual("!document.querySelector('#run-timings').hidden && document.querySelector('#run-timing-values').textContent.includes('Saving the conversation')",'Server timing breakdown not rendered');
   assert.equal(completed.data.run.usage.input_tokens,71); assert.equal(completed.data.run.usage.output_tokens,27); assert.equal(completed.data.run.usage.total_tokens,98);
   const timelineText=await js("document.querySelector('#run-events').textContent");
-  assert.ok(timelineText.includes('Context prepared') && timelineText.includes('Model request started') && timelineText.includes('Response received'),'Timeline should use readable event names');
+  assert.ok(timelineText.includes('Run started') && timelineText.includes('Model request prepared') && timelineText.includes('Run completed'),'Timeline should distinguish preparation and run completion from model dispatch and reply delivery');
   await click('#run-tab-model');
   assert.ok(await js("document.querySelector('#run-view-model').textContent.includes('71 input') && document.querySelector('#run-view-model').textContent.includes('27 output')"));
   await screenshot('agent-inspector-real-model');
@@ -151,7 +154,7 @@ try {
   await eventual("document.querySelector('#conversation-list .session')",'Persistent conversation missing after server restart');
   await click('#conversation-list .session');
   await eventual("!!document.querySelector('.inspect-run')",'Persistent run association missing after restart');
-  await inspectRunFromMenu(js);
+  await inspectRun(js);
   await eventual("document.querySelector('#run-state').textContent==='Completed'",'Persistent completed trace missing after restart');
   await click('#run-tab-timeline');
   await screenshot('agent-inspector-real-desktop');
@@ -167,7 +170,7 @@ try {
   await until(()=>releaseProvider,'Failing provider request missing');
   releaseProvider(); releaseProvider=null;
   await eventual("document.querySelector('#notice').classList.contains('error') && !document.querySelector('#send-button').disabled",'Provider failure missing');
-  await inspectRunFromMenu(js, '.inspect-run', -1);
+  await inspectRun(js, '.inspect-run', -1);
   await eventual("document.querySelector('#run-state').textContent==='Failed'",'Real failure trace missing');
   const failedID=await js("Array.from(document.querySelectorAll('.inspect-run')).at(-1).dataset.runId");
   const failed=await js(`(await fetch('/api/runs/'+${JSON.stringify(failedID)})).json()`);

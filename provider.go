@@ -61,7 +61,7 @@ func (p *openAICompatibleProvider) configured() bool {
 	return p != nil && p.baseURL != "" && p.model != ""
 }
 
-func (p *openAICompatibleProvider) complete(ctx context.Context, messages []chatMessage, _ string) (string, error) {
+func (p *openAICompatibleProvider) complete(ctx context.Context, messages []chatMessage, _ string) (_ string, requestErr error) {
 	if !p.configured() {
 		return "", errModelNotConfigured
 	}
@@ -85,6 +85,8 @@ func (p *openAICompatibleProvider) complete(ctx context.Context, messages []chat
 	}
 
 	traceRequest(ctx, "openai-compatible", p.model, body)
+	started := time.Now()
+	defer func() { traceTiming(ctx, "model_step", started, requestErr) }()
 	resp, err := p.client.Do(req)
 	if err != nil {
 		return "", &providerFailure{kind: "transport"}

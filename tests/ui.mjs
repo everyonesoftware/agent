@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import './codex-connection-ui.mjs';
 import './compact-chatgpt-ui.mjs';
 import { spawnTestBrowser, waitForTestBrowser, stopTestBrowser } from './browser-launcher.mjs';
-import { inspectRunFromMenu } from './inspect-run-menu.mjs';
+import { inspectRun } from './inspect-run.mjs';
 import { existsSync } from 'node:fs';
 import { readFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -69,6 +69,13 @@ function fixtureRun(id, state = 'completed', messages = [{role:'user',content:'P
       messages:[{role:'system',content:'Current date: 2026-11-11. No tools available.'},...messages], omitted_messages:0, tools:[]},
     events:[{name:'Context prepared',detail:'Server-supplied date and baseline instructions.',at:'2026-11-11T18:00:00-08:00',state:'completed'},
       {name:state==='failed'?'Provider failed':state==='running'?'Waiting for response':'Response received',detail:'Fixture event only.',at:'2026-11-11T18:00:02.400-08:00',state:state==='failed'?'failed':state==='running'?'running':'completed'}],
+    ...(state === 'completed' ? {timings:[{stage:'search_permission',offset_ms:200,duration_ms:700,state:'completed'},
+      {stage:'codex_turn_setup',offset_ms:900,duration_ms:0,state:'completed'},
+      {stage:'codex_model_wait',offset_ms:900,duration_ms:5,state:'completed'},
+      {stage:'web_search',offset_ms:905,duration_ms:0,state:'completed'},
+      {stage:'brave_headers',offset_ms:905,duration_ms:0,state:'failed'},
+      {stage:'codex_tool_result',offset_ms:905,duration_ms:0,state:'completed'},
+      {stage:'codex_tool_result',offset_ms:906,duration_ms:0,state:'failed'}]} : {}),
     request:{model:'test-one',messages:[{role:'system',content:'Current date: 2026-11-11.'},...messages]},
     response:state==='running'?undefined:{text:'<script>window.traceExecuted=true</script> <img src=x onerror=alert(1)>'},
     error:state==='failed'?'Fixture provider failure.':undefined,
@@ -315,9 +322,13 @@ async function screenshot(name) {
   const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
   await writeFile(join(process.env.UI_SCREENSHOTS, name + '.png'), Buffer.from(data, 'base64'));
 }
-async function drag(selector, dx, dy) {
+async function hover(selector) {
   const { x, y } = await js(`(() => { const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  return {x, y};
+}
+async function drag(selector, dx, dy) {
+  const { x, y } = await hover(selector);
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
   await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x+dx, y: y+dy, buttons: 1 });
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x+dx, y: y+dy, button: 'left', clickCount: 1 });
@@ -396,27 +407,39 @@ try {
   await session('A quieter week');
   await expectEventually("document.querySelector('.message.assistant .message-text')?.textContent==='Leave two evenings open.'", 'Conversation layout fixture missing');
   ok(await js("getComputedStyle(document.querySelector('.message.assistant .sender'),'::before').backgroundImage.includes('/icons/agent.svg') && getComputedStyle(document.querySelector('.message.assistant .sender'),'::before').content==='\"\"'"), 'Assistant messages use the Classic ring without retired e1 text');
-  const replyActions = '.message.assistant .sender .message-actions-toggle';
-  ok(await visible(replyActions), 'Saved replies have a three-dot menu beside Agent');
-  ok(!(await visible('.inspect-run')), 'Inspect run is hidden until the reply menu opens');
+  const replyActions = '.message.assistant .sender .inspect-run';
+  const copyReply = '.message.assistant .sender .copy-reply';
+  ok(await visible(copyReply) && await visible(replyActions) && !(await visible('.message.assistant .message-actions-toggle')), 'Saved replies have direct Copy and Inspect actions instead of a menu');
+  for (const [selector,label] of [[copyReply,'Copy response'],[replyActions,'Inspect run']]) {
+    await hover(selector);
+    const tip = JSON.stringify(selector + ' .reply-tooltip');
+    await expectEventually(`(() => {const e=document.querySelector(${tip});return e?.textContent===${JSON.stringify(label)} && getComputedStyle(e).visibility==='visible';})()`, label + ' mouse tooltip did not appear');
+  }
+  await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
+  ok(await js("getComputedStyle(document.querySelector('.inspect-run .reply-tooltip')).visibility==='hidden'"), 'The tooltip disappears when the pointer leaves');
+  await cdp('Browser.grantPermissions',{origin,permissions:['clipboardReadWrite','clipboardSanitizedWrite']});
+  await drag(copyReply, 0, 0);
+  await expectEventually("navigator.clipboard.readText().then(text=>text==='Leave two evenings open.')", 'Copy did not put the saved response on the clipboard');
+  ok(await js("document.querySelector('.copy-reply').hasAttribute('data-copied')"), 'Copy confirms success on the response button');
   ok(!(await visible('#run-inspector')), 'Inspector starts closed without taking chat space');
   await viewport(320,640);
-  await drag(replyActions, 0, 0);
-  ok(await js("(() => {const item=document.querySelector('.inspect-run'),r=item.getBoundingClientRect();return item===document.activeElement && item.textContent==='Inspect run' && r.height>=44 && r.left>=0 && r.right<=innerWidth && document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===item;})()"), 'The reply menu exposes a focused, reachable Inspect run item on phones');
-  await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  ok(!(await visible('.inspect-run')) && await js(`document.activeElement.matches(${JSON.stringify(replyActions)})`), 'Escape dismisses the menu and returns focus to the reply actions');
-  await drag(replyActions, 0, 0);
+  ok(await js("[...document.querySelectorAll('.message.assistant .sender button')].length===2 && [...document.querySelectorAll('.message.assistant .sender button')].every(item=>{const r=item.getBoundingClientRect();return r.width>=44 && r.height>=44 && r.left>=0 && r.right<=innerWidth && item.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})"), 'Both direct reply actions are reachable at 320px');
+  await js(`document.querySelector(${JSON.stringify(replyActions)}).focus()`);
   await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',text:'\r',windowsVirtualKeyCode:13});
   await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
   await viewport(1280,850);
   await expectEventually("document.querySelector('#run-inspector')?.textContent.includes('Context prepared')", 'Inspector timeline missing');
   ok(await js("document.querySelector('#run-state').textContent==='Completed'"), 'Inspector shows server-recorded state');
-  await drag(replyActions, 0, 0);
-  assert.ok(await visible('.inspect-run'), 'The reply menu can open alongside the desktop inspector');
-  await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-  ok(await visible('#run-inspector') && !(await visible('.inspect-run')) && await js(`document.activeElement.matches(${JSON.stringify(replyActions)})`), 'Escape dismisses the reply menu before the open inspector');
+  const timingRows = await js("[...document.querySelectorAll('#run-timing-values dt,#run-timing-values dd')].map(n=>n.textContent)");
+  assert.deepEqual(timingRows, [
+    'Waiting for search approval', '700 ms · +200 ms',
+    'Codex setup through turn-start acknowledgment', '0 ms · +900 ms',
+    'Waiting for Codex turn events', '5 ms · +900 ms',
+    'Web search tool', '0 ms · +905 ms',
+    'Brave request to response headers', '0 ms · +905 ms · Failed',
+    'Codex tool result handoff to local queue', '0 ms · +905 ms · Queue accepted',
+    'Codex tool result handoff to local queue', '0 ms · +906 ms · Failed',
+  ]);
   ok(await visible('#run-copy-timeline'), 'Timeline has a copy icon');
   await cdp('Browser.grantPermissions',{origin,permissions:['clipboardReadWrite','clipboardSanitizedWrite']});
   await drag('#run-copy-timeline', 0, 0);
@@ -426,6 +449,7 @@ try {
   ok(await js("(() => {const b=document.querySelector('#run-copy-timeline'), animations=[...b.querySelectorAll('.run-copy-glyph,.run-copy-check')].flatMap(n=>n.getAnimations()); if(animations.length!==2)return false; for(const a of animations){a.pause();a.currentTime=390;} const both=[...b.querySelectorAll('.run-copy-glyph,.run-copy-check')].every(n=>{const x=Number(getComputedStyle(n).opacity);return x>0&&x<1;}); for(const a of animations)a.finish(); return both;})()"), 'Both marks are visible midway through the 780 ms crossfade');
   const timelineCopy = await js('navigator.clipboard.readText()');
   assert.match(timelineCopy, /^Run Inspector — Timeline\n[\s\S]*Context prepared[\s\S]*0 tools available/);
+  assert.match(timelineCopy, /Server timings[\s\S]*Waiting for search approval[\s\S]*700 ms[\s\S]*Web search tool[\s\S]*0 ms[\s\S]*Brave request to response headers[\s\S]*Failed/);
   assert.doesNotMatch(timelineCopy, /View context|Sanitized response|Plan a quiet week\./);
   await click('#run-tab-context');
   ok(await js("document.querySelector('#run-view-context').textContent.includes('2026-11-11') && document.querySelector('#run-view-context').textContent.includes('America/Los_Angeles') && document.querySelector('#run-view-context').textContent.includes('Missing knowledge')"), 'Context tab exposes server date, timezone, and baseline instructions');
@@ -467,7 +491,7 @@ try {
   ok(await js("document.querySelector('#run-view-model').textContent.includes('Not reported') && document.querySelector('#run-view-model').textContent.includes('Not available')"), 'Missing token usage and cost are explicit rather than fabricated');
   await click('#run-close');
   runs.set('history-run',{...fixtureRun('history-run'), request_truncated:true, context:{...fixtureRun('history-run').context,omitted_messages:8,capture_omitted_messages:2,truncated:true,memory:{enabled:true,entries:[{category:'project',content:'A synthetic project preference.'}]}}});
-  await inspectRunFromMenu(js);
+  await inspectRun(js);
   await expectEventually("document.querySelector('#run-state').textContent==='Completed'", 'Truncated trace missing');
   await click('#run-tab-context');
   ok(await visible('#run-truncation') && await js("document.querySelector('#run-context-values').textContent.includes('Excluded before inference8') && document.querySelector('#run-context-values').textContent.includes('Excluded from capture2')"), 'Context warns about incomplete capture and distinguishes inference omissions from trace-only omissions');
@@ -481,7 +505,7 @@ try {
   await click('#run-close');
   runs.set('history-run',fixtureRun('history-run'));
   runs.set('history-run',fixtureRun('history-run','running'));
-  await inspectRunFromMenu(js);
+  await inspectRun(js);
   await expectEventually("document.querySelector('#run-state').textContent==='Running'", 'Running focus fixture missing');
   await viewport(390,844);
   await js("document.querySelector('#run-tab-timeline').focus()");
@@ -496,7 +520,7 @@ try {
   await click('#run-close');
   runs.set('history-run',fixtureRun('history-run'));
   await viewport(1280,850);
-  await inspectRunFromMenu(js);
+  await inspectRun(js);
   await expectEventually("document.querySelector('#run-state').textContent==='Completed'", 'Trace restore missing');
   await click('#run-tab-model');
   for (const [width,height] of [[1440,900],[1024,600],[760,600],[390,844],[320,640]]) {
@@ -513,14 +537,14 @@ try {
   ok(!(await visible('#run-inspector')) && await js(`document.activeElement.matches(${JSON.stringify(replyActions)})`), 'Escape closes inspection and restores focus to the reply actions');
   await viewport(1280,850);
   runReadFailure = true;
-  await inspectRunFromMenu(js);
+  await inspectRun(js);
   await expectEventually("document.querySelector('#run-feedback').textContent.includes('could not')", 'Trace read failure not shown');
   runReadFailure = false;
   await click('#run-retry');
   await expectEventually("document.querySelector('#run-state').textContent==='Completed'", 'Trace retry failed');
   await click('#run-close');
   runs.delete('history-run');
-  await inspectRunFromMenu(js);
+  await inspectRun(js);
   await expectEventually("document.querySelector('#run-feedback').textContent.includes('no longer available')", 'Expired trace state missing');
   await click('#run-close');
   runs.set('history-run',fixtureRun('history-run'));
@@ -619,7 +643,7 @@ try {
   ok(await js("document.querySelector('#current-username').textContent==='Browser Test'"), 'Bottom-left profile shows authenticated user');
   ok(await visible('#app-version') && await js("document.querySelector('#app-version').textContent==='Version 42' && document.querySelector('#app-version').getBoundingClientRect().top >= document.querySelector('.account-row').getBoundingClientRect().bottom"), 'Build version is visible underneath the logged-in user');
   ok(!calls.some(c=>c.path.startsWith('/api/usage/')), 'Usage is not loaded during login or ordinary chat');
-  await inspectRunFromMenu(js);
+  await inspectRun(js);
   assert.ok(await visible('#run-inspector'));
   await click('#settings-button');
   ok(!(await visible('#run-inspector')), 'Settings closes inspection and stops trace activity');
@@ -1183,7 +1207,8 @@ try {
       return call && runs.has(call.payload.run_id);
     }, 'The fixture did not start the prepared chat run');
     await expectEventually("!!document.querySelector('.inspect-run')", 'Running chat did not render its inspector action');
-    await inspectRunFromMenu(js);
+    ok(await js("!document.querySelector('.message.assistant .copy-reply')"), 'A pending response can be inspected without offering to copy Thinking…');
+    await inspectRun(js);
     await expectEventually("document.querySelector('#run-state').textContent==='Running'", 'Pending model call did not expose its real running trace');
     ok(await js("document.querySelector('#run-inspector').textContent.includes('Waiting for response')"), 'Inspector can monitor an in-flight request');
     await screenshot('agent-run-inspector-running');
@@ -1216,7 +1241,7 @@ try {
   assert.deepEqual(chatCall.payload,prepareCall.payload,'Ordinary chat sends the exact prepared payload without a task ID');
   ok(chatCall.payload.model === 'test-two' && chatCall.payload.conversation_id === '', 'Composer sends selected model and correct conversation identity');
   ok(typeof chatCall.payload.run_id==='string' && /^[a-f0-9-]{36}$/.test(chatCall.payload.run_id) && chatCall.payload.omitted_messages===0, 'Composer sends a bounded correlation ID and reports context omissions');
-  await inspectRunFromMenu(js);
+  await inspectRun(js);
   await expectEventually("document.querySelector('#run-state').textContent==='Completed'", 'Completed trace unavailable');
   await click('#run-close');
   ok(await js("!document.querySelector('#disconnect-dialog').open"), 'Ordinary model choice and chat do not ask for a connection password');
@@ -1245,7 +1270,7 @@ try {
   await expectEventually("document.querySelector('.message.assistant table').parentElement.scrollLeft > 0", 'The focused table does not scroll with the keyboard');
   await viewport(1280, 850);
   ok(true, 'Model preference and saved conversation survive page reload');
-  await inspectRunFromMenu(js);
+  await inspectRun(js);
   await expectEventually("document.querySelector('#run-state').textContent==='Completed'", 'Trace association did not survive reload');
   await click('#run-close');
   listFailure = true;
@@ -1272,7 +1297,7 @@ try {
   await expectEventually("!!document.querySelector('#notice a')", 'Usage action missing');
   ok(await visible('#notice'), 'Request failures remain visible above the composer');
   ok(await js("document.querySelector('#notice a').href==='https://chatgpt.com/settings/usage'"), 'Provider usage errors retain the actionable usage link');
-  await inspectRunFromMenu(js);
+  await inspectRun(js);
   await expectEventually("document.querySelector('#run-state').textContent==='Failed'", 'Failed request trace unavailable');
   await click('#run-tab-model');
   ok(await js("!document.querySelector('#run-error').hidden && document.querySelector('#run-error').textContent.includes('Fixture provider failure') && !document.querySelector('#run-state').classList.contains('completed')"), 'Failed model calls remain inspectable without a success indicator');

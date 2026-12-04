@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { spawnTestBrowser, waitForTestBrowser, stopTestBrowser } from './browser-launcher.mjs';
-import { inspectRunFromMenu } from './inspect-run-menu.mjs';
+import { inspectRun } from './inspect-run.mjs';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -173,7 +173,7 @@ async function freshChat(prompt, expected, absent = []) {
     assert.ok(!JSON.stringify(memory).includes(old), 'Old/disabled memory leaked into fresh-chat memory trace');
   }
   assert.ok(!JSON.stringify(trace).includes(providerKey), 'Fixture provider credential leaked into trace');
-  await inspectRunFromMenu(js, '.inspect-run[data-run-id="' + id + '"]');
+  await inspectRun(js, '.inspect-run[data-run-id="' + id + '"]');
   await eventual(`!document.querySelector('#run-inspector').hidden && document.querySelector('#run-state').textContent === 'Completed'`, 'Run Inspector did not display the completed run');
   await click('#run-tab-context');
   await eventual(`!document.querySelector('#run-view-context').hidden && ${JSON.stringify(expected)}.every(entry => document.querySelector('#run-memory').textContent.includes(entry.content))`, 'Run Inspector did not render the exact saved memory snapshot');
@@ -418,7 +418,7 @@ try {
   assert.equal(rememberTrace.body.run.state, 'completed');
   assert.equal(rememberTrace.body.run.request, undefined, '/remember must not invent a provider request');
   assert.ok(rememberTrace.body.run.events.some(event => event.name === 'memory_save' && event.state === 'completed'), 'Remember trace lacks a completed actual memory-save event');
-  await inspectRunFromMenu(js, '.inspect-run[data-run-id="' + rememberID + '"]');
+  await inspectRun(js, '.inspect-run[data-run-id="' + rememberID + '"]');
   await eventual("!document.querySelector('#run-inspector').hidden && document.querySelector('#run-events').textContent.includes('Explicit /remember command saved local user memory; no model request sent')", 'Run Inspector does not disclose the actual /remember execution');
   await screenshot('agent-memory-remember-inspector');
   await click('#run-close');

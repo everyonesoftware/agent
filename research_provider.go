@@ -33,7 +33,7 @@ type researchTurn struct {
 }
 type researchModelSession interface {
 	step(context.Context, []any) (researchTurn, error)
-	result(researchCall, string)
+	result(researchCall, string) error
 }
 type researchChatSession struct {
 	p        *openAICompatibleProvider
@@ -234,8 +234,9 @@ func (s *researchChatSession) step(ctx context.Context, tools []any) (researchTu
 	s.messages = append(s.messages, turn.Message)
 	return turn, nil
 }
-func (s *researchChatSession) result(call researchCall, output string) {
+func (s *researchChatSession) result(call researchCall, output string) error {
 	s.messages = append(s.messages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": output})
+	return nil
 }
 
 func researchSafeRequest(body []byte) ([]byte, bool) {
@@ -469,8 +470,9 @@ func (s *researchService) run(ctx context.Context, t *researchTask, p modelProvi
 	if err != nil {
 		return "", err
 	}
-	if session, ok := session.(*codexModelSession); ok {
-		defer session.close()
+	codex, isCodex := session.(*codexModelSession)
+	if isCodex {
+		defer codex.close()
 	}
 	// Legacy in-package fixture tasks may be constructed directly. Production
 	// tasks always carry their immutable, account-scoped client snapshot.
@@ -488,7 +490,11 @@ func (s *researchService) run(ctx context.Context, t *researchTask, p modelProvi
 		if err = s.check(ctx, t); err != nil {
 			return "", err
 		}
+		modelStarted := time.Now()
 		turn, e := session.step(ctx, tools)
+		if !isCodex {
+			traceTiming(ctx, "model_step", modelStarted, e)
+		}
 		if stopped := s.check(ctx, t); stopped != nil {
 			e = stopped
 		}
@@ -543,18 +549,21 @@ func (s *researchService) run(ctx context.Context, t *researchTask, p modelProvi
 			traceResearchTool(ctx, call, "", "running", basis)
 			total++
 			output := ""
+			finishToolTiming := startRunTiming(ctx, call.Name)
 			if call.Name == "web_search" {
 				output, err = web.search(ctx, value)
 			} else {
 				output, err = web.fetch(ctx, value)
 			}
 			if e = s.check(ctx, t); e != nil {
+				finishToolTiming(e)
 				traceResearchTool(ctx, call, "", "cancelled")
 				return "", e
 			}
 			if err == nil {
 				output, err = researchBoundOutput(call.Name, output)
 			}
+			finishToolTiming(err)
 			if err != nil {
 				output = `{"error":"The public web request failed. No evidence was retrieved."}`
 				if errors.Is(err, errResearchBudgetExhausted) {
@@ -571,7 +580,16 @@ func (s *researchService) run(ctx context.Context, t *researchTask, p modelProvi
 				state = "failed"
 			}
 			traceResearchTool(ctx, call, output, state)
-			session.result(call, output)
+			resultStage := "tool_result"
+			if isCodex {
+				resultStage = "codex_tool_result"
+			}
+			resultStarted := time.Now()
+			resultErr := session.result(call, output)
+			traceTiming(ctx, resultStage, resultStarted, resultErr)
+			if resultErr != nil {
+				return "", resultErr
+			}
 		}
 	}
 	return "", errResearchDenied

@@ -134,15 +134,32 @@ func TestSearchPermissionScopes(t *testing.T) {
 		t.Helper()
 		readTask(researchRequest(h, c, "POST", path+"/search", fmt.Sprintf(`{"id":%q,"scope":%q}`, id, scope)), code)
 	}
-	finish := func(ch <-chan *httptest.ResponseRecorder, code int) string {
+	finish := func(ch <-chan *httptest.ResponseRecorder, code int, expectedStages ...string) string {
 		t.Helper()
 		select {
 		case w := <-ch:
 			var v struct {
 				Conversation string `json:"conversation_id"`
+				RunID        string `json:"run_id"`
 			}
 			if w.Code != code || json.Unmarshal(w.Body.Bytes(), &v) != nil {
 				t.Fatalf("chat: %d %s", w.Code, w.Body)
+			}
+			if len(expectedStages) > 0 {
+				trace := researchRequest(h, c, "GET", "/api/runs/"+v.RunID, "")
+				var data struct{ Run Run }
+				if trace.Code != 200 || json.Unmarshal(trace.Body.Bytes(), &data) != nil {
+					t.Fatalf("trace: %d %s", trace.Code, trace.Body)
+				}
+				var stages []string
+				for _, timing := range data.Run.Timings {
+					if timing.Stage == "search_permission" || timing.Stage == "web_search" {
+						stages = append(stages, timing.Stage)
+					}
+				}
+				if strings.Join(stages, ",") != strings.Join(expectedStages, ",") {
+					t.Fatalf("search stages = %v, want %v", stages, expectedStages)
+				}
 			}
 			return v.Conversation
 		case <-time.After(3 * time.Second):
@@ -201,13 +218,13 @@ func TestSearchPermissionScopes(t *testing.T) {
 	}
 	decide(path, id, "always", 409)
 	decide(path, second, "session", 200)
-	conversation := finish(ch, 200)
+	conversation := finish(ch, 200, "search_permission", "web_search", "search_permission", "web_search")
 	list := grants()
 	if len(list) != 1 || list[0].Scope != "session" || list[0].Conversation != conversation || conversation == "" {
 		t.Fatalf("session grant not attached to saved conversation: %+v", list)
 	}
 	_, ch = start("twice", conversation)
-	finish(ch, 200)
+	finish(ch, 200, "web_search", "web_search")
 	path, ch = start("once", "")
 	id = pending(path, "query 1")
 	readTask(researchRequest(h, c, "POST", path+"/stop", `{}`), 200)

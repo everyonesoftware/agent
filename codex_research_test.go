@@ -54,10 +54,29 @@ func TestCodexResearchConsentMemoryBoundaryAndTrace(t *testing.T) {
 			ModelCalls []json.RawMessage `json:"model_calls"`
 			ToolCalls  []json.RawMessage `json:"tool_calls"`
 			Usage      RunUsage          `json:"usage"`
+			DurationMS int64             `json:"duration_ms"`
+			Timings    []struct {
+				Stage      string `json:"stage"`
+				OffsetMS   int64  `json:"offset_ms"`
+				DurationMS int64  `json:"duration_ms"`
+				State      string `json:"state"`
+			} `json:"timings"`
 		}
 	}
 	if json.Unmarshal(trace.Body.Bytes(), &result) != nil || len(result.Run.ModelCalls) != 2 || len(result.Run.ToolCalls) != 1 || result.Run.Usage.TotalTokens != 36 {
 		t.Fatalf("research trace %d %s", trace.Code, trace.Body)
+	}
+	var stages []string
+	var lastOffset int64
+	for _, timing := range result.Run.Timings {
+		if timing.OffsetMS < lastOffset || timing.DurationMS < 0 || timing.OffsetMS+timing.DurationMS > result.Run.DurationMS || timing.State != "completed" {
+			t.Fatalf("invalid timing: %+v", timing)
+		}
+		lastOffset = timing.OffsetMS
+		stages = append(stages, timing.Stage)
+	}
+	if got := strings.Join(stages, ","); got != "context_setup,codex_connection,codex_models,codex_turn_setup,codex_model_wait,web_fetch,codex_tool_result,codex_model_wait,conversation_save" {
+		t.Fatalf("unexpected timing stages: %q", got)
 	}
 	replay := researchRequest(mux, f.cookie, "POST", "/api/chat", researchWithTask(payload, id))
 	if replay.Code != 403 {

@@ -80,11 +80,16 @@ const homePage = `<!doctype html>
     .memory-entry h3 { font-size: 12px; margin: 0 0 8px; }
     .memory-fact { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
     .message.user .sender { position: relative; gap: 4px; }
-    .message.assistant .sender { position: relative; }
+    .reply-action { position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; flex: 0 0 44px; margin: -10px 0; padding: 0; color: var(--muted); }
+    .reply-action:hover, .reply-action:focus-visible, .reply-action[data-copied] { color: var(--accent); }
+    .reply-action svg { width: 17px; height: 17px; }
+    .reply-action .reply-check, .reply-action[data-copied] .reply-copy-icon { display: none; }
+    .reply-action[data-copied] .reply-check { display: inline; }
+    .reply-tooltip { position: absolute; z-index: 15; top: 100%; left: 50%; transform: translateX(-50%); padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; background: #252a27; color: #e1e6e2; font-size: 11px; font-weight: 500; white-space: nowrap; pointer-events: none; visibility: hidden; }
+    .reply-action:focus-visible .reply-tooltip, .reply-action[data-mouse-hover] .reply-tooltip, .reply-action[data-copy-failed] .reply-tooltip { visibility: visible; }
     .message-actions-toggle { width: 44px; height: 44px; margin: -10px 0; flex: 0 0 44px; color: var(--muted); font-size: 20px; }
     .message-actions-toggle:hover { color: var(--accent); background: var(--field); }
     .message-action-menu { position: absolute; z-index: 15; top: calc(100% + 10px); right: 0; width: 210px; max-width: calc(100vw - 70px); padding: 5px; background: #252a27; border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 8px 24px #0005; }
-    .message.assistant .message-action-menu { left: 0; right: auto; width: 152px; }
     .message-action-menu button { display: block; width: 100%; min-height: 44px; padding: 9px; text-align: left; font-size: 12px; }
     .message-action-menu button:hover { background: var(--field); }
     #memory-suggestion-dialog { width: min(560px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: calc(100dvh - 40px); padding: 22px; overflow-y: auto; overflow-wrap: anywhere; color: #e1e6e2; background: #252a27; border: 1px solid var(--line); border-radius: 10px; }
@@ -780,7 +785,10 @@ const homePage = `<!doctype html>
         <p class="run-caption" id="run-truncation" hidden></p>
         <section role="tabpanel" id="run-view-timeline" aria-labelledby="run-tab-timeline" tabindex="0">
           <div class="run-panel-heading"><p class="run-caption">Execution events, not the model’s private reasoning.</p><button type="button" id="run-copy-timeline" class="run-panel-copy" aria-label="Copy timeline" title="Copy timeline" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><g class="run-copy-glyph"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></g><path class="run-copy-check" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m5 12 4 4L19 6"/></svg></button></div>
-          <p id="run-copy-timeline-status" class="run-panel-copy-status visually-hidden" role="status"></p><div id="run-events"></div><p class="run-caption" id="run-tools"></p>
+          <p id="run-copy-timeline-status" class="run-panel-copy-status visually-hidden" role="status"></p>
+          <div id="run-timings" hidden><h3>Server timings</h3><p class="run-caption">Measured from server run start. Steps can overlap and do not include time in the client.</p><dl id="run-timing-values"></dl></div>
+          <p class="run-caption" id="run-timings-unavailable" hidden>Detailed timings were not recorded for this run.</p>
+          <div id="run-events"></div><p class="run-caption" id="run-tools"></p>
         </section>
         <section role="tabpanel" id="run-view-context" aria-labelledby="run-tab-context" tabindex="0" hidden>
           <div class="run-panel-heading"><p class="run-caption">Server-supplied context for this turn. Dates use the server timezone.</p><button type="button" id="run-copy-context" class="run-panel-copy" aria-label="Copy context" title="Copy context" disabled><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><g class="run-copy-glyph"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></g><path class="run-copy-check" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m5 12 4 4L19 6"/></svg></button></div>
@@ -962,6 +970,8 @@ const homePage = `<!doctype html>
         const sections = ['Run Inspector — ' + runCopyLabels[tab]];
         if (tab === 'timeline') {
           sections.push(runElement('meta').textContent, 'Status: ' + runElement('state').textContent);
+          if (!runElement('timings').hidden) sections.push('Server timings\n' + runElement('timings').querySelector('.run-caption').textContent + '\n' + values('timing-values'));
+          else if (!runElement('timings-unavailable').hidden) sections.push(runElement('timings-unavailable').textContent);
           for (const event of runElement('events').children) {
             sections.push(Array.from(event.querySelectorAll('.run-event-title, .run-event-detail, .run-event-time'), node => node.textContent).filter(Boolean).join('\n'));
           }
@@ -1039,6 +1049,8 @@ const homePage = `<!doctype html>
         runCopyEnabled(false);
         runOverlayState();
         runElement('events').replaceChildren(); runElement('messages').replaceChildren();
+        runElement('timing-values').replaceChildren();
+        runElement('timings').hidden = runElement('timings-unavailable').hidden = true;
         for (const name of ['context-values','model-values','instructions','memory']) runElement(name).replaceChildren();
         runElement('request').querySelector('pre').textContent = '';
         runElement('response').querySelector('pre').textContent = '';
@@ -1065,6 +1077,27 @@ const homePage = `<!doctype html>
           target.append(runNode('h3', entry.category === 'project' ? 'Project' : 'User'), runNode('div', entry.content, 'memory-fact'));
         }
       }
+      function renderRunTimings(run) {
+        const stages = {
+          context_setup:'Context and run setup', codex_connection:'Codex startup and account check',
+          codex_models:'Codex model listing', codex_turn_setup:'Codex setup through turn-start acknowledgment',
+          model_step:'Waiting for model output', codex_model_wait:'Waiting for Codex turn events', search_permission:'Waiting for search approval',
+          web_search:'Web search tool', web_fetch:'Public page retrieval tool',
+          brave_headers:'Brave request to response headers', tool_result:'Staging tool result for the next request',
+          codex_tool_result:'Codex tool result handoff to local queue',
+          conversation_save:'Saving the conversation',
+        };
+        const validMS = value => Number.isSafeInteger(value) && value >= 0;
+        const format = value => value < 1000 ? value + ' ms' : (value / 1000).toFixed(2) + ' s';
+        const timings = (Array.isArray(run.timings) ? run.timings : []).filter(entry => entry &&
+          Object.hasOwn(stages, entry.stage) && validMS(entry.offset_ms) && validMS(entry.duration_ms));
+        timings.sort((a, b) => a.offset_ms - b.offset_ms);
+        runValues(runElement('timing-values'), timings.map(entry => [stages[entry.stage],
+          format(entry.duration_ms) + ' · +' + format(entry.offset_ms) + (entry.state === 'failed' ? ' · Failed' : entry.state === 'cancelled' ? ' · Cancelled' :
+            entry.stage === 'codex_tool_result' && entry.state === 'completed' ? ' · Queue accepted' : '')]));
+        runElement('timings').hidden = timings.length === 0;
+        runElement('timings-unavailable').hidden = timings.length > 0 || run.state === 'running';
+      }
       function renderRun(run) {
         const focusedEvent = document.activeElement.closest('#run-events .run-event');
         const focusedEventKey = focusedEvent?.dataset.eventKey;
@@ -1075,10 +1108,11 @@ const homePage = `<!doctype html>
         runElement('state').textContent = labels[state] || 'Unknown';
         runElement('state').className = 'run-state ' + state;
         runElement('meta').textContent = [run.id, run.model || 'Model not selected', runDuration(run.duration_ms), 'Read-only'].join(' · ');
+        renderRunTimings(run);
         const events = runElement('events'); events.replaceChildren();
         for (const event of Array.isArray(run.events) ? run.events : []) {
           const consentTitle = run.research?.history_policy === 'chat_context_for_model_query_only_for_search' ? 'Optional search available' : 'Research permission approved';
-          const titles = {context:'Context prepared',consent:consentTitle,tool:'Public-web tool call',provider:'Model request started',completed:'Response received',failed:'Request failed',interrupted:'Run interrupted',cancelled:'Research cancelled'};
+          const titles = {context:'Run started',consent:consentTitle,tool:'Public-web tool call',provider:'Model request prepared',completed:'Run completed',failed:'Request failed',interrupted:'Run interrupted',cancelled:'Research cancelled'};
           const title = Object.hasOwn(titles, event.name) ? titles[event.name] : event.name;
           const kind = ['cancelled','rejected','interrupted'].includes(event.state) ? 'failed' : ['completed','running','failed'].includes(event.state) ? event.state : '';
           const row = runNode('div', undefined, 'run-event ' + kind);
@@ -1193,16 +1227,15 @@ const homePage = `<!doctype html>
       }
       function attachRun(bubble, id) {
         if (!id || typeof id !== 'string') return;
-        const button = runNode('button', 'Inspect run', 'inspect-run');
-        button.type = 'button'; button.dataset.runId = id;
+        const button = replyAction('inspect-run', 'Inspect run', '<path d="M6 7.75v8.5m0-4.25h9.25"/><circle cx="6" cy="5" r="2.75"/><circle cx="6" cy="19" r="2.75"/><circle cx="18" cy="12" r="2.75"/>');
+        button.dataset.runId = id;
         button.setAttribute('aria-controls', 'run-inspector');
-        const toggle = addMessageMenu(bubble.querySelector('.sender'), [button]);
+        bubble.querySelector('.sender').append(button);
         button.addEventListener('click', () => {
-          closeMessageMenu();
           if (id === inspectedRun) closeRunInspector();
-          else openRunInspector(id, toggle);
+          else openRunInspector(id, button);
         });
-        if (id === inspectedRun) runOrigin = toggle;
+        if (id === inspectedRun) runOrigin = button;
       }
       function newRunID() {
         if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
@@ -3371,7 +3404,53 @@ const homePage = `<!doctype html>
         }
       }
 
-      function addMessage(role, content) {
+      function replyAction(action, label, icon) {
+        const button = runNode('button', undefined, 'reply-action ' + action);
+        button.type = 'button';
+        button.setAttribute('aria-label', label);
+        // The SVG is a fixed glyph, never message content.
+        button.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + icon + '</svg>';
+        const tooltip = runNode('span', label, 'reply-tooltip');
+        tooltip.setAttribute('aria-hidden', 'true');
+        button.append(tooltip);
+        button.addEventListener('pointerenter', event => {
+          if (event.pointerType === 'mouse') button.setAttribute('data-mouse-hover', '');
+        });
+        button.addEventListener('pointerleave', () => button.removeAttribute('data-mouse-hover'));
+        return button;
+      }
+      function addReplyCopy(sender, content) {
+        const label = 'Copy response';
+        const copy = replyAction('copy-reply', label, '<g class="reply-copy-icon"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></g><path class="reply-check" d="m5 12 4 4L19 6"/>');
+        const tooltip = copy.querySelector('.reply-tooltip');
+        const status = runNode('span', undefined, 'visually-hidden');
+        status.setAttribute('role', 'status');
+        let attempt = 0, timer;
+        function reset() {
+          copy.removeAttribute('data-copied');
+          copy.removeAttribute('data-copy-failed');
+          tooltip.textContent = label;
+          status.textContent = '';
+        }
+        copy.addEventListener('click', async () => {
+          const current = ++attempt;
+          clearTimeout(timer);
+          reset();
+          let result, message;
+          try {
+            await navigator.clipboard.writeText(content);
+            result = 'data-copied'; message = 'Response copied';
+          } catch (_) {
+            result = 'data-copy-failed'; message = 'Copy failed — try again';
+          }
+          if (current !== attempt || !copy.isConnected) return;
+          copy.setAttribute(result, '');
+          tooltip.textContent = status.textContent = message;
+          timer = setTimeout(reset, 2000);
+        });
+        sender.append(copy, status);
+      }
+      function addMessage(role, content, {pending = false} = {}) {
         const bubble = document.createElement('article');
         bubble.className = 'message ' + role;
         const sender = document.createElement('div');
@@ -3392,6 +3471,7 @@ const homePage = `<!doctype html>
           });
           suggest.addEventListener('click', () => { closeMessageMenu(); openMemorySuggestions(content, toggle, bubble); });
         }
+        if (role === 'assistant' && !pending) addReplyCopy(sender, content);
         messageList.appendChild(bubble);
         messageList.scrollTop = messageList.scrollHeight;
         return bubble;
@@ -3959,7 +4039,7 @@ const homePage = `<!doctype html>
         const welcome = document.getElementById('welcome');
         if (welcome) welcome.remove();
         addMessage('user', content);
-        const thinking = addMessage('assistant', 'Thinking…');
+        const thinking = addMessage('assistant', 'Thinking…', {pending:true});
         pendingRuns.add(runID);
         attachRun(thinking, runID);
         input.value = '';
@@ -3998,7 +4078,6 @@ const homePage = `<!doctype html>
             requestError.action = result.action;
             throw requestError;
           }
-          if (thinking.contains(messageMenuOrigin)) closeMessageMenu();
           thinking.remove();
           conversationId = result.conversation_id || conversationId;
           if (conversationTitle.textContent === 'New conversation') conversationTitle.textContent = content.slice(0, 80);
@@ -4011,7 +4090,6 @@ const homePage = `<!doctype html>
           if (researchExecution?.controlPromise) await researchExecution.controlPromise;
           if (researchExecution) finishResearchExecution(researchExecution);
           if (version !== conversationVersion) return;
-          if (thinking.contains(messageMenuOrigin)) closeMessageMenu();
           thinking.remove();
           if (researchExecution?.terminal) {
             attachRun(addMessage('assistant', researchExecution.terminal), runID);

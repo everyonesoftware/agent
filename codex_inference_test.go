@@ -231,7 +231,9 @@ func TestCodexResearchStructuredToolRoundtrip(t *testing.T) {
 	if _, err = researchArgument(first.Calls[0], false); err != nil {
 		t.Fatal(err)
 	}
-	session.result(first.Calls[0], `{"url":"https://example.com/evidence","title":"Evidence","content":"public evidence"}`)
+	if err := session.result(first.Calls[0], `{"url":"https://example.com/evidence","title":"Evidence","content":"public evidence"}`); err != nil {
+		t.Fatalf("tool result not accepted by the local queue: %v", err)
+	}
 	final, err := session.step(context.Background(), researchTools(false, false))
 	if err != nil || final.Text != "Codex fixture answer" || final.Usage == nil || final.Usage.TotalTokens != 36 {
 		t.Fatalf("final %+v %v", final, err)
@@ -242,6 +244,29 @@ func TestCodexResearchStructuredToolRoundtrip(t *testing.T) {
 	}
 	if !strings.Contains(string(b), `"type":"namespace"`) || !strings.Contains(string(b), `"name":"agent_tools"`) {
 		t.Fatal("Agent tool namespace not registered")
+	}
+}
+
+func TestCodexToolResultQueueAcceptance(t *testing.T) {
+	rpc := &codexUsageRPC{writes: make(chan []byte, 1), done: make(chan struct{})}
+	session := &codexModelSession{rpc: rpc, pending: map[string]json.RawMessage{"first": json.RawMessage(`1`), "second": json.RawMessage(`2`)}}
+	if err := session.result(researchCall{ID: "first", Name: "web_fetch"}, `{"fixture":true}`); err != nil {
+		t.Fatalf("local queue refused result: %v", err)
+	}
+	select {
+	case queued := <-rpc.writes:
+		if !strings.Contains(string(queued), `"id":1`) || !strings.Contains(string(queued), `"success":true`) {
+			t.Fatalf("invalid queued result: %s", queued)
+		}
+	default:
+		t.Fatal("acceptance reported without queueing the result")
+	}
+	close(rpc.done)
+	if err := session.result(researchCall{ID: "second", Name: "web_fetch"}, `{"fixture":true}`); err == nil {
+		t.Fatal("closed transport reported queue acceptance")
+	}
+	if len(rpc.writes) != 0 {
+		t.Fatal("result queued after transport closed")
 	}
 }
 

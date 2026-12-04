@@ -177,6 +177,7 @@ func chatHandlerWithResearch(provider modelProvider, accounts *accountStore, res
 				c.persist()
 			}
 		}
+		traceTiming(ctx, "context_setup", now, nil)
 		var reply string
 		var err error
 		if remember {
@@ -242,12 +243,14 @@ func chatHandlerWithResearch(provider modelProvider, accounts *accountStore, res
 				conversationID, err = accounts.saveRunExchangeWithSearchGrant(user, request.ConversationID, []chatMessage{request.Messages[len(request.Messages)-1], {Role: "assistant", Content: reply}}, runID, newSearchGrant)
 				return err
 			}
+			saveStarted := time.Now()
 			if task != nil {
 				saveErr = research.commit(ctx, task, save)
 				researchErr = saveErr
 			} else {
 				saveErr = save()
 			}
+			traceTiming(ctx, "conversation_save", saveStarted, saveErr)
 			if saveErr != nil {
 				if capture != nil {
 					capture.finish(reply, saveErr)
