@@ -321,9 +321,30 @@
   <Button x:Name="SidebarBackdrop" Grid.Row="1" Grid.Column="1" Visibility="Collapsed" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#A0000000" BorderThickness="0" CornerRadius="0" IsTabStop="False" AllowFocusOnInteraction="False" AutomationProperties.AccessibilityView="Raw"/>
   <Border x:Name="Sidebar" Grid.RowSpan="2" Width="232" HorizontalAlignment="Left" Background="#181b1a" BorderBrush="#333936" BorderThickness="0,0,1,0" Padding="14,24,14,12">
    <Grid>
+    <Grid.Resources>
+     <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+       <ResourceDictionary x:Key="Dark">
+        <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#b4d6a3"/>
+        <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#b4d6a3"/>
+        <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#b4d6a3"/>
+        <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#252a27"/>
+        <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#303731"/>
+        <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#202322"/>
+       </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+     </ResourceDictionary>
+    </Grid.Resources>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <Button x:Name="NewChat" Content="＋  New conversation" MinHeight="39" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,0,0,18"/>
-    <TextBox x:Name="HistorySearch" Grid.Row="1" PlaceholderText="Search conversations" AutomationProperties.Name="Search conversations" MinHeight="39" FontSize="12" Background="#181b1a" Margin="0,0,0,14"/>
+    <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,0,8">
+     <Button x:Name="NewChat" Width="44" Height="44" Padding="0" Background="Transparent" BorderThickness="0" AutomationProperties.Name="New conversation" ToolTipService.ToolTip="New conversation">
+      <SymbolIcon Symbol="Add"/>
+     </Button>
+     <ToggleButton x:Name="HistorySearchToggle" Width="44" Height="44" Padding="0" CornerRadius="7" Background="Transparent" BorderThickness="0" AutomationProperties.Name="Search conversations" ToolTipService.ToolTip="Search conversations">
+      <SymbolIcon Symbol="Find"/>
+     </ToggleButton>
+    </StackPanel>
+    <TextBox x:Name="HistorySearch" Grid.Row="1" Visibility="Collapsed" PlaceholderText="Search conversations" AutomationProperties.Name="Search conversations" MinHeight="39" FontSize="12" Background="#181b1a" Margin="0,0,0,8"/>
     <ListView x:Name="History" Grid.Row="2" SelectionMode="None" IsItemClickEnabled="True" Padding="0,0,8,0" Background="Transparent" AutomationProperties.Name="Saved conversations"/>
     <TextBlock x:Name="HistoryEmpty" Grid.Row="2" Margin="8,8" Foreground="#a3aea6" FontSize="12" IsHitTestVisible="False"/>
     <Border x:Name="AccountFooter" Grid.Row="3" BorderBrush="#333936" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="6,12,0,0">

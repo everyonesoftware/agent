@@ -3,6 +3,7 @@ package com.everyonesoftware.agent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.ViewCompat
@@ -20,7 +21,7 @@ import java.util.concurrent.TimeUnit
 
 class ControllerUiRegressionTest {
  @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
- private inner class Fixture(val pending: Boolean=false, val resets: Boolean=false, val failConsume: Boolean=false, edgeToEdgeChat: Boolean=false, search: Boolean=false) : Closeable {
+ private inner class Fixture(val pending: Boolean=false, val resets: Boolean=false, val failConsume: Boolean=false, edgeToEdgeChat: Boolean=false, search: Boolean=false, history: Boolean=false) : Closeable {
   val requests=CopyOnWriteArrayList<RecordedRequest>()
   val actionPosts get()=requests.filter { it.method=="POST" && it.path!="/api/auth/login" }
   private val searchFinished=CountDownLatch(1)
@@ -35,7 +36,7 @@ class ControllerUiRegressionTest {
     requests.add(r)
     val body=when(r.requestUrl!!.encodedPath) {
      "/api/auth/login", "/api/auth/me" -> "{\"id\":\"user\",\"username\":\"fixture\"}"
-     "/api/conversations" -> "{\"conversations\":[]}"
+     "/api/conversations" -> if(history) """{"conversations":[{"id":"a","title":"Sage garden"},{"id":"b","title":"Weekend plans"}]}""" else """{"conversations":[]}"""
      "/api/models" -> "{\"models\":[{\"id\":\"model\"}]}"
      "/api/auth/status" -> "{\"connected\":false}"
      "/api/auth/profiles" -> "{\"active_profile_id\":\"${if(pending) "" else "profile_abcdefghijklmnopqrstuv"}\",\"profiles\":[{\"id\":\"profile_abcdefghijklmnopqrstuv\",\"label\":\"Saved account\",\"registration_pending\":$pending}]}"
@@ -68,7 +69,7 @@ class ControllerUiRegressionTest {
    }
    compose.waitUntil(30000) { !controller.state.value.busy }
    assertNotNull("Fixture sign-in failed: ${controller.state.value.error}; requests=${requests.map { it.path }}",controller.state.value.user)
-   if(!edgeToEdgeChat && !search) {
+   if(!edgeToEdgeChat && !search && !history) {
     compose.onNodeWithContentDescription("Settings").performClick()
     compose.waitUntil(30000) { !controller.state.value.busy }
     assertNotNull("Fixture Settings failed: ${controller.state.value.error}; requests=${requests.map { it.path }}",controller.state.value.researchSettings)
@@ -131,10 +132,60 @@ class ControllerUiRegressionTest {
    assertTrue("Test requires a visible status bar",statusBarBottom>0)
    val menuTop=menu.fetchSemanticsNode().boundsInWindow.top
    assertTrue("Menu starts at $menuTop px, behind the status bar ending at $statusBarBottom px",menuTop>=statusBarBottom)
-   val drawerAction=compose.onNode(hasText("New conversation") and hasClickAction())
+   val drawerAction=compose.onNodeWithContentDescription("Search conversations")
    drawerAction.assertIsNotDisplayed()
    menu.performTouchInput { click() }
    drawerAction.assertIsDisplayed()
+  }
+ }
+ @OptIn(ExperimentalTestApi::class)
+ @Test fun conversationSearchTogglesFiltersAndResetsWithoutLeavingHistoryOnEscape() {
+  Fixture(history=true).use { fixture ->
+   val menu=compose.onNodeWithContentDescription("Conversations")
+   val toggle=compose.onNodeWithContentDescription("Search conversations")
+   val field=compose.onNodeWithTag("conversation-search")
+   val sage=compose.onNode(hasText("Sage garden") and hasClickAction())
+   val weekend=compose.onNode(hasText("Weekend plans") and hasClickAction())
+   val newChat=compose.onNodeWithTag("drawer-new-conversation")
+   val requests=fixture.requests.map { it.path }
+
+   menu.performTouchInput { click() }
+   toggle.assertIsOff()
+   field.assertDoesNotExist()
+   sage.assertIsDisplayed()
+   weekend.assertIsDisplayed()
+
+   toggle.performTouchInput { click() }
+   toggle.assertIsOn()
+   field.assertIsFocused().performTextInput("  sAgE  ")
+   sage.assertIsDisplayed()
+   weekend.assertDoesNotExist()
+   field.performKeyInput { pressKey(Key.Escape) }
+   field.assertDoesNotExist()
+   toggle.assertIsOff().assertIsFocused()
+   weekend.assertIsDisplayed()
+   toggle.performKeyInput { pressKey(Key.Escape) }
+   toggle.assertIsNotDisplayed()
+   menu.performTouchInput { click() }
+   toggle.assertIsOff()
+
+   toggle.performTouchInput { click() }
+   field.assertIsFocused().performTextInput("week")
+   sage.assertDoesNotExist()
+   toggle.performTouchInput { click() }
+   field.assertDoesNotExist()
+   sage.assertIsDisplayed()
+   weekend.assertIsDisplayed()
+
+   toggle.performTouchInput { click() }
+   field.performTextInput("week")
+   newChat.performTouchInput { click() }
+   toggle.assertIsNotDisplayed()
+   menu.performTouchInput { click() }
+   field.assertDoesNotExist()
+   weekend.assertIsDisplayed()
+   sage.assertIsDisplayed()
+   assertEquals(requests,fixture.requests.map { it.path })
   }
  }
  @Test fun testSavedKeyButtonUsesActualCheckEndpoint() {

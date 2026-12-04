@@ -48,7 +48,7 @@ public sealed partial class MainWindow:Window
         updates.Changed+=status=>DispatcherQueue.TryEnqueue(()=>RenderUpdates(status));
 
         Hook("Login",()=>LoginAsync(false));Hook("Register",()=>LoginAsync(true));
-        Hook("NewChat",()=>{chat.Reset();C<TextBox>("Composer").Text="";RenderMessages();UpdateActiveConversation();ShowSettings(false);return Task.CompletedTask;});
+        Hook("NewChat",()=>{chat.Reset();SetHistorySearchOpen(false);C<TextBox>("Composer").Text="";RenderMessages();UpdateActiveConversation();ShowSettings(false);return Task.CompletedTask;});
         Hook("SettingsNav", async () =>
         {
             if (busy) return;
@@ -119,7 +119,8 @@ public sealed partial class MainWindow:Window
         {
             accountView.Reset(name=>C<PasswordBox>(name).Password="",()=>
             {
-                foreach(string name in new[]{"Composer","HistorySearch","BudgetTimezone","Username"})C<TextBox>(name).Text="";
+                SetHistorySearchOpen(false);
+                foreach(string name in new[]{"Composer","BudgetTimezone","Username"})C<TextBox>(name).Text="";
                 foreach(string name in new[]{"SignedInAs","AccountInitial","ServerDescription","ResearchStatus","DeviceCode","LoginFeedback"})C<TextBlock>(name).Text="";
                 foreach(string name in new[]{"ProviderMessage","AllowanceFreshness","AllowanceMessage"})SetSettingsText(name, "");
                 savedConversations=[];historyLoaded=false;RenderConversationHistory();C<ComboBox>("Models").Items.Clear();C<ComboBox>("Accounts").Items.Clear();

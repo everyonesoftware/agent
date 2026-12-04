@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
 using Windows.UI;
@@ -22,23 +23,40 @@ public sealed partial class MainWindow
     private IReadOnlyList<SavedConversation> savedConversations = [];
     private string chatTitle = NewConversationTitle;
     private bool settingsOpen, compactSidebar, sidebarOpen;
-    private bool historyLoaded;
+    private bool historyLoaded, historySearchComposing;
 
     private void WireChatLayout()
     {
         var workspace = C<Grid>("Workspace");
+        var search = C<TextBox>("HistorySearch");
+        var searchToggle = C<ToggleButton>("HistorySearchToggle");
+        searchToggle.Checked += (_, _) => SetHistorySearchOpen(true);
+        searchToggle.Unchecked += (_, _) => SetHistorySearchOpen(false, restoreFocus: true);
+        search.TextChanged += (_, _) => { if (!rendering && search.Visibility == Visibility.Visible) RenderConversationHistory(); };
+        search.TextCompositionStarted += (_, _) => historySearchComposing = true;
+        search.TextCompositionEnded += (_, _) => historySearchComposing = false;
+        search.LostFocus += (_, _) => historySearchComposing = false;
+
+        var composer = C<TextBox>("Composer");
+        bool composing = false;
         workspace.SizeChanged += (_, e) => ResizeSidebar(e.NewSize.Width);
         Hook("SidebarToggle", () => { SetSidebarOpen(!sidebarOpen, true); return Task.CompletedTask; }, false);
         Hook("SidebarBackdrop", () => { SetSidebarOpen(false, true); return Task.CompletedTask; }, false);
         workspace.PreviewKeyDown += (_, e) =>
         {
-            if (!sidebarOpen || e.Key != VirtualKey.Escape) return;
+            if (e.Key != VirtualKey.Escape || historySearchComposing || composing) return;
+            if (searchToggle.IsChecked == true)
+            {
+                e.Handled = true;
+                if (!e.KeyStatus.WasKeyDown) searchToggle.IsChecked = false;
+                return;
+            }
+            if (!sidebarOpen) return;
             e.Handled = true;
-            SetSidebarOpen(false, true);
+            // A held Escape must not dismiss both layers.
+            if (!e.KeyStatus.WasKeyDown) SetSidebarOpen(false, true);
         };
 
-        var composer = C<TextBox>("Composer");
-        bool composing = false;
         composer.TextCompositionStarted += (_, _) => composing = true;
         composer.TextCompositionEnded += (_, _) => composing = false;
         composer.LostFocus += (_, _) => composing = false;
@@ -54,7 +72,7 @@ public sealed partial class MainWindow
 
         C<ScrollViewer>("MessageScroll").SizeChanged += (_, e) =>
             C<StackPanel>("Welcome").Margin = new Thickness(0, Math.Clamp(e.NewSize.Height * .17, 0, 120), 0, 0);
-        C<TextBox>("HistorySearch").TextChanged += (_, _) => { if (!rendering) RenderConversationHistory(); };
+
         C<ListView>("History").ItemClick += async (_, e) =>
         {
             if (busy || rendering || e.ClickedItem is not ListViewItem { Tag: string id }) return;
@@ -62,12 +80,36 @@ public sealed partial class MainWindow
         };
     }
 
+    private void SetHistorySearchOpen(bool open, bool restoreFocus = false)
+    {
+        var search = C<TextBox>("HistorySearch");
+        var searchToggle = C<ToggleButton>("HistorySearchToggle");
+        if ((search.Visibility == Visibility.Visible) == open) return;
+        // Update visibility before syncing the toggle so programmatic resets do not restore focus.
+        search.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        searchToggle.IsChecked = open;
+        if (open) search.Focus(FocusState.Programmatic);
+        else
+        {
+            historySearchComposing = false;
+            if (search.Text.Length != 0)
+            {
+                // A collapsed WinUI TextBox does not reliably raise TextChanged on a programmatic clear.
+                search.Text = "";
+                if (!rendering) RenderConversationHistory();
+            }
+            if (restoreFocus) searchToggle.Focus(FocusState.Programmatic);
+        }
+    }
+
     private static bool IsKeyDown(VirtualKey key) =>
         (InputKeyboardSource.GetKeyStateForCurrentThread(key) & CoreVirtualKeyStates.Down) != 0;
 
     private void ResizeSidebar(double width)
     {
-        compactSidebar = width < 700;
+        bool narrow = width < 700;
+        if (narrow && !compactSidebar) SetHistorySearchOpen(false);
+        compactSidebar = narrow;
         if (!compactSidebar) sidebarOpen = false;
         C<Grid>("Workspace").ColumnDefinitions[0].Width = new GridLength(compactSidebar ? 0 : 232);
         var sidebar = C<Border>("Sidebar");
@@ -92,14 +134,14 @@ public sealed partial class MainWindow
 
     private void SetSidebarOpen(bool show, bool moveFocus = false)
     {
+        if (!show) SetHistorySearchOpen(false);
         if (!compactSidebar) return;
         sidebarOpen = show;
         UpdateSidebar();
-        if (moveFocus)
-        {
-            Control target = show ? C<TextBox>("HistorySearch") : C<Button>("SidebarToggle");
-            target.Focus(FocusState.Programmatic);
-        }
+        if (!moveFocus) return;
+        if (!show) C<Button>("SidebarToggle").Focus(FocusState.Programmatic);
+        else if (!C<Button>("NewChat").Focus(FocusState.Programmatic))
+            C<ToggleButton>("HistorySearchToggle").Focus(FocusState.Programmatic);
     }
 
     private void RenderAccountName(string name)
@@ -130,7 +172,7 @@ public sealed partial class MainWindow
         ShowSettings(show);
         if (show) C<Button>("SettingsBack").Focus(FocusState.Programmatic);
         else if (compactSidebar) C<Button>("SidebarToggle").Focus(FocusState.Programmatic);
-        else if (!C<Button>("SettingsNav").Focus(FocusState.Programmatic)) C<TextBox>("HistorySearch").Focus(FocusState.Programmatic);
+        else if (!C<Button>("SettingsNav").Focus(FocusState.Programmatic)) C<ToggleButton>("HistorySearchToggle").Focus(FocusState.Programmatic);
     }
 
     private void RenderConversationTitle() => C<TextBlock>("ConversationTitle").Text = settingsOpen ? "Settings" : chatTitle;

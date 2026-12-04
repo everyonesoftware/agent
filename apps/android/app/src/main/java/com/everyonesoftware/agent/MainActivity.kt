@@ -23,9 +23,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -79,22 +85,90 @@ class MainActivity: ComponentActivity() {
 }
 @Composable fun AgentApp(controller: AgentController,updates: UpdateManager?=null) {
  val state by controller.state.collectAsState()
- val drawer=rememberDrawerState(DrawerValue.Closed); val scope=rememberCoroutineScope()
  BackHandler(state.screen!="chat" && state.user!=null) { controller.navigate("chat") }
  // Keep the background full-window, but inset every screen and the drawer together.
  MaterialTheme { Surface(Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize().safeDrawingPadding()) {
  if(state.restoring) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Column(horizontalAlignment=Alignment.CenterHorizontally) { AgentBrand(style=MaterialTheme.typography.headlineMedium); CircularProgressIndicator(); Text("Loading Agent…") } }
  else if(state.user==null) Login(controller,state)
- else ModalNavigationDrawer(drawerState=drawer,drawerContent={ ModalDrawerSheet(drawerContainerColor=Color(0xff181b1a)) {
-  Box(Modifier.padding(24.dp)) { AgentBrand(style=MaterialTheme.typography.headlineMedium) }
-  NavigationDrawerItem(label={ Text("New conversation") },selected=false,onClick={ controller.newChat(); scope.launch { drawer.close() } })
-  LazyColumn(Modifier.weight(1f)) { items(state.conversations,key={ it.text("id") }) { item -> NavigationDrawerItem(label={ Text(item.text("title").ifBlank { "Untitled conversation" }) },selected=state.conversation==item.text("id"),onClick={ controller.openConversation(item); scope.launch { drawer.close() } }) } }
-  NavigationDrawerItem(label={ Text("Settings") },selected=state.screen=="settings",onClick={ controller.navigate("settings"); scope.launch { drawer.close() } })
+ else key(state.endpoint,state.user?.text("id"),state.user?.text("username")) {
+ val drawer=rememberDrawerState(DrawerValue.Closed); val scope=rememberCoroutineScope()
+ var searchOpen by remember { mutableStateOf(false) }
+ var query by remember { mutableStateOf(TextFieldValue()) }
+ var escapePressed by remember { mutableStateOf(false) }
+ val searchButtonFocus=remember { FocusRequester() }
+ val searchFieldFocus=remember { FocusRequester() }
+ val focus=LocalFocusManager.current
+ val keyboard=LocalSoftwareKeyboardController.current
+ fun dismissSearch(restoreFocus: Boolean) {
+  if(!searchOpen) return
+  keyboard?.hide()
+  if(!restoreFocus || !searchButtonFocus.requestFocus()) focus.clearFocus()
+  searchOpen=false
+  query=TextFieldValue()
+ }
+ fun closeDrawer() {
+  dismissSearch(false)
+  scope.launch { drawer.close() }
+ }
+ LaunchedEffect(state.screen) { if(state.screen!="chat") closeDrawer() }
+ LaunchedEffect(drawer.targetValue) {
+  if(drawer.targetValue==DrawerValue.Closed) {
+   escapePressed=false
+   dismissSearch(false)
+  }
+ }
+ BackHandler(drawer.isOpen) { if(searchOpen) dismissSearch(true) else closeDrawer() }
+ val filter=query.text.trim()
+ val conversations=remember(state.conversations,filter) {
+  if(filter.isEmpty()) state.conversations else state.conversations.filter { it.drawerTitle().contains(filter,ignoreCase=true) }
+ }
+ ModalNavigationDrawer(drawerState=drawer,drawerContent={ ModalDrawerSheet(
+  drawerContainerColor=Color(0xff181b1a),
+  modifier=Modifier.onPreviewKeyEvent { event ->
+   if(event.key!=Key.Escape || !drawer.isOpen) false
+   else when(event.type) {
+    KeyEventType.KeyDown -> {
+     if(event.nativeKeyEvent.repeatCount==0) escapePressed=query.composition==null
+     escapePressed
+    }
+    KeyEventType.KeyUp -> {
+     val dismiss=escapePressed && query.composition==null
+     escapePressed=false
+     if(dismiss) { if(searchOpen) dismissSearch(true) else closeDrawer() }
+     dismiss
+    }
+    else -> false
+   }
+  }
+ ) {
+  Row(Modifier.fillMaxWidth().padding(start=24.dp,end=8.dp,top=8.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically) {
+   Box(Modifier.weight(1f)) { AgentBrand(style=MaterialTheme.typography.headlineMedium) }
+   IconButton(onClick={ closeDrawer(); controller.newChat() },modifier=Modifier.testTag("drawer-new-conversation")) {
+    Icon(Icons.Default.Add,"New conversation")
+   }
+   // Escape can arrive from a keyboard while Android is still in touch mode.
+   IconToggleButton(checked=searchOpen,onCheckedChange={ if(it) searchOpen=true else dismissSearch(true) },
+    modifier=Modifier.focusRequester(searchButtonFocus).focusProperties { canFocus=true }) {
+    Icon(Icons.Default.Search,"Search conversations",tint=if(searchOpen) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+   }
+  }
+  if(searchOpen) {
+   OutlinedTextField(query,{ query=it },label={ Text("Search conversations") },singleLine=true,
+    modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=8.dp).focusRequester(searchFieldFocus).testTag("conversation-search"))
+   LaunchedEffect(Unit) { searchFieldFocus.requestFocus(); keyboard?.show() }
+  }
+  LazyColumn(Modifier.weight(1f)) {
+   if(filter.isNotEmpty() && conversations.isEmpty()) item { Text("No matching conversations.",Modifier.padding(16.dp)) }
+   items(conversations,key={ it.text("id") }) { item ->
+    NavigationDrawerItem(label={ Text(item.drawerTitle()) },selected=state.conversation==item.text("id"),onClick={ closeDrawer(); controller.openConversation(item) })
+   }
+  }
+  NavigationDrawerItem(label={ Text("Settings") },selected=state.screen=="settings",onClick={ closeDrawer(); controller.navigate("settings") })
  } }) {
  Scaffold(topBar={ Column { Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
   IconButton(onClick={ if(state.screen=="chat") scope.launch { drawer.open() } else controller.navigate("chat") }) { Icon(if(state.screen=="chat") Icons.Default.Menu else Icons.AutoMirrored.Filled.ArrowBack,if(state.screen=="chat") "Conversations" else "Back to chat") }
   Text(if(state.screen=="chat") state.title else state.screen.replaceFirstChar { it.uppercase() },Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,maxLines=2)
-  IconButton(onClick={ controller.newChat() }) { Icon(Icons.Default.Add,"New conversation") }
+  IconButton(onClick={ dismissSearch(false); controller.newChat() }) { Icon(Icons.Default.Add,"New conversation") }
   IconButton(onClick={ controller.navigate("settings") }) { Icon(Icons.Default.Settings,"Settings") }
  }; if(state.busy) LinearProgressIndicator(Modifier.fillMaxWidth()) } }) { padding -> Column(Modifier.padding(padding).fillMaxSize()) {
   if(state.error.isNotEmpty()) Text(state.error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(12.dp))
@@ -108,8 +182,10 @@ class MainActivity: ComponentActivity() {
  } }
  }
 
+ }
  } } }
 }
+private fun JsonObject.drawerTitle() = text("title").ifBlank { "Untitled conversation" }
 @Composable private fun Login(controller: AgentController,state: AgentState) {
  var endpoint by remember { mutableStateOf(state.endpoint) }; var username by remember { mutableStateOf("") }; var password by remember { mutableStateOf("") }; var register by remember { mutableStateOf(false) }
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
