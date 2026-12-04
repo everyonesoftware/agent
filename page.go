@@ -26,13 +26,14 @@ const homePage = `<!doctype html>
     .brand { display: flex; align-items: center; gap: 9px; color: #e1e6e2; font-size: 15px; font-weight: 600; letter-spacing: -.4px; }
     .mark { display: block; width: 26px; height: 26px; flex-shrink: 0; background: url('/icons/agent.svg') center / contain no-repeat; }
     .app { position: relative; display: grid; grid-template-columns: clamp(180px, var(--sidebar-width, 232px), min(480px, 45vw)) minmax(0, 1fr); width: 100%; height: 100vh; height: 100dvh; margin: 0; border: 0; background: #202322; }
-    .sidebar { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 18px; min-height: 0; padding: 25px 14px 12px; border-right: 1px solid var(--line); background: #181b1a; }
+    .sidebar { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 18px; min-height: 0; padding: 16px 14px 12px; border-right: 1px solid var(--line); background: #181b1a; }
     .sidebar-resize { position: absolute; top: 0; right: -4px; bottom: 0; width: 8px; z-index: 5; cursor: col-resize; touch-action: none; }
     .sidebar-resize:hover, .sidebar-resize:focus-visible { background: #b4d6a355; }
-    .sidebar .brand { padding: 0 6px 8px; }
+    .sidebar .brand { padding-inline: 6px; }
     .reset, .connect { padding: 9px 12px; color: #e1e6e2; background: var(--field); border: 1px solid var(--line); font-size: 12px; font-weight: 400; }
     .reset:hover:not(:disabled), .connect:hover:not(:disabled) { background: #2c3930; }
-    .new-chat { text-align: left; width: 100%; }
+    .new-chat { display: grid; place-items: center; flex: 0 0 44px; height: 44px; padding: 0; color: var(--muted); font-size: 22px; line-height: 1; }
+    .new-chat:hover:not(:disabled), .new-chat:focus-visible { color: var(--accent); background: var(--field); }
     .search-label { display: block; }
     .search-label input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: inherit; font-size: 12px; }
     .history { position: relative; overflow-y: auto; flex: 1; min-height: 0; }
@@ -411,7 +412,7 @@ const homePage = `<!doctype html>
       .settings-button { flex-basis: 44px; height: 44px; }
       .settings-panel button, .settings-panel select, .connection-dialog button { min-height: 44px; }
       .composer-wrap { padding: 8px 14px 12px; }
-      .session, .account-toggle, .new-chat { min-height: 44px; }
+      .session, .account-toggle { min-height: 44px; }
       .account-menu button, .account-menu select { min-height: 44px; }
       .auth-header { min-height: 75px; padding: 18px 25px; }
       .auth-center { padding: 20px 25px; }
@@ -575,8 +576,10 @@ const homePage = `<!doctype html>
     <button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="Close session navigation" tabindex="-1" hidden></button>
     <aside class="sidebar" id="session-sidebar" aria-label="Session navigation">
       <div class="sidebar-resize" id="sidebar-resize" role="separator" tabindex="0" aria-label="Resize sidebar" aria-orientation="vertical" aria-controls="session-sidebar" aria-valuemin="180" aria-valuemax="480" aria-valuenow="232"></div>
-      <div class="brand"><span class="mark" aria-hidden="true"></span>Agent</div>
-      <button class="reset new-chat" id="new-chat" type="button">＋ New conversation</button>
+      <header>
+        <div class="brand"><span class="mark" aria-hidden="true"></span>Agent</div>
+        <button class="new-chat" id="new-chat" type="button" aria-label="New conversation" title="New conversation">+</button>
+      </header>
       <label class="search-label"><span class="visually-hidden">Search conversations</span><input type="search" id="conversation-search" placeholder="Search conversations" autocomplete="off"></label>
       <nav class="history" id="conversation-list" aria-label="Previous sessions"><p class="history-state">Loading conversations…</p></nav>
       <div class="account-area">

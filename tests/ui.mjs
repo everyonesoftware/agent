@@ -408,18 +408,39 @@ try {
   await expectEventually("!document.querySelector('#chat-app').hidden && document.querySelectorAll('#conversation-list button').length>=3", 'Signed-in history missing');
   ok(calls.some(call => call.path === '/api/auth/register'), 'Create-account form uses the existing registration API');
   ok(await js("document.querySelector('.sidebar .brand').textContent==='Agent' && getComputedStyle(document.querySelector('.sidebar .mark')).backgroundImage.includes('/icons/agent.svg') && document.querySelector('#message-input').placeholder==='Message Agent'"), 'Chat sidebar and composer use the Classic ring branding');
+  const newChatInHeader = `(() => {
+    const button = document.querySelector('#new-chat');
+    const brand = document.querySelector('#session-sidebar .brand').getBoundingClientRect();
+    const search = document.querySelector('#conversation-search').getBoundingClientRect();
+    const target = button.getBoundingClientRect();
+    return button.textContent.trim() === '+' && button.getAttribute('aria-label') === 'New conversation' &&
+      target.width >= 44 && target.height >= 44 && target.left >= brand.right &&
+      Math.abs((target.top + target.bottom) - (brand.top + brand.bottom)) <= 2 && target.bottom <= search.top;
+  })()`;
+  ok(await js(newChatInHeader), 'Desktop sidebar puts the accessible New conversation plus beside the Agent logo');
   await session('A quieter week');
   await expectEventually("document.querySelector('.message.assistant .message-text')?.textContent==='Leave two evenings open.'", 'Conversation layout fixture missing');
   ok(!(await visible('.workspace-header')) && !(await visible('#notice')), 'Saved chats use the full desktop workspace without a title bar or Saved notice');
   ok(await js("document.querySelector('#chat-thread').getBoundingClientRect().top === document.querySelector('.workspace').getBoundingClientRect().top"), 'The desktop thread starts at the top of the workspace');
+  await screenshot('agent-sidebar-header-desktop');
   for (const [width, height] of [[390,844],[320,640]]) {
     await viewport(width,height);
     ok(await visible('#sidebar-toggle') && !(await visible('#conversation-title')) && !(await visible('#conversation-save-status')), `Only the navigation control remains in the chat header at ${width}px`);
     await click('#sidebar-toggle');
     ok(await visible('#session-sidebar'), `Conversation history remains reachable at ${width}px`);
-    await click('#sidebar-backdrop');
+    ok(await js(newChatInHeader), `${width}px phone sidebar keeps the New conversation plus beside the Agent logo`);
+    if (width === 320) {
+      await screenshot('agent-sidebar-header-phone');
+      await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
+      await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+      ok(await visible('#welcome') && !(await visible('#session-sidebar')), 'Enter on the phone plus starts a new conversation and closes navigation');
+    } else {
+      await click('#sidebar-backdrop');
+    }
   }
   await viewport(1280,850);
+  await session('A quieter week');
+  await expectEventually("document.querySelector('.message.assistant .message-text')?.textContent==='Leave two evenings open.'", 'Saved chat reload after starting a conversation failed');
   ok(await js("getComputedStyle(document.querySelector('.message.assistant .sender'),'::before').backgroundImage.includes('/icons/agent.svg') && getComputedStyle(document.querySelector('.message.assistant .sender'),'::before').content==='\"\"'"), 'Assistant messages use the Classic ring without retired e1 text');
   const replyActions = '.message.assistant .sender .inspect-run';
   const copyReply = '.message.assistant .sender .copy-reply';
