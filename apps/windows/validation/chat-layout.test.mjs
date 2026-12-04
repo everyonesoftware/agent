@@ -29,8 +29,10 @@ test('the signed-in shell has the web welcome and compact account footer', () =>
   assert.doesNotMatch(shell, /x:Name="ChatNav"/);
 });
 
-test('sidebar header places an accessible plus before the same magnifier above the initially collapsed search', () => {
+test('sidebar header right-aligns its accessible actions above the full-width search', () => {
   const sidebar = shell.split('<Border x:Name="Sidebar"')[1]?.split('<ListView x:Name="History"')[0];
+  assert.match(sidebar, /<StackPanel(?=[^>]*HorizontalAlignment="Right")[^>]*>\s*<Button x:Name="NewChat"/);
+  assert.doesNotMatch(sidebar.match(/<TextBox x:Name="HistorySearch"[^>]*>/)?.[0] ?? '', /\s(?:Width|MaxWidth|HorizontalAlignment)=/);
   assert.match(sidebar, /<StackPanel[^>]*Orientation="Horizontal"[^>]*>\s*<Button x:Name="NewChat"(?=[^>]*AutomationProperties.Name="New conversation")(?=[^>]*ToolTipService.ToolTip="New conversation")(?=[^>]*Width="44")(?=[^>]*Height="44")[^>]*>\s*<SymbolIcon Symbol="Add"\/>\s*<\/Button>\s*<ToggleButton x:Name="HistorySearchToggle"(?=[^>]*AutomationProperties.Name="Search conversations")(?=[^>]*ToolTipService.ToolTip="Search conversations")(?=[^>]*Width="44")(?=[^>]*Height="44")[^>]*>/);
   assert.match(sidebar, /<ToggleButton x:Name="HistorySearchToggle"[\s\S]*?<SymbolIcon Symbol="Find"\/>\s*<\/ToggleButton>\s*<\/StackPanel>\s*<TextBox x:Name="HistorySearch"(?=[^>]*Visibility="Collapsed")(?=[^>]*AutomationProperties.Name="Search conversations")[^>]*PlaceholderText="Search conversations"/);
   assert.match(sidebar, /x:Key="ToggleButtonForegroundChecked" Color="#b4d6a3"/);
@@ -57,7 +59,7 @@ test('Escape leaves IME alone and dismisses the search before the compact drawer
 test('search resets on drawer dismissal, entry into narrow layout, new conversation and account teardown', () => {
   assert.match(layout, /private void SetSidebarOpen\(bool show, bool moveFocus = false\)\s*\{\s*if \(!show\) SetHistorySearchOpen\(false\);\s*if \(!compactSidebar\) return;/, 'closing navigation also resets search when the sidebar is pinned open');
   assert.match(layout, /private void ShowSettings\(bool show\)[\s\S]*?SetSidebarOpen\(false, sidebarOpen\)/);
-  assert.match(main, /private async Task LoadConversationAsync\(string id\)[\s\S]*?chat\.Load\(id,result\)[^\n]*ShowSettings\(false\)/);
+  assert.match(main, /private async Task LoadConversationAsync\(ConversationHistoryRow row\)[\s\S]*?chat\.Load\(row.Id,result\)[^\n]*ShowSettings\(false\)/);
   assert.match(layout, /if \(narrow && !compactSidebar\) SetHistorySearchOpen\(false\)/);
   assert.match(layout, /if \(!show\) C<Button>\("SidebarToggle"\)\.Focus[^\n]*\s*else if \(!C<Button>\("NewChat"\)\.Focus/);
   assert.match(main, /Hook\("NewChat",[^\n]*SetHistorySearchOpen\(false\)/);

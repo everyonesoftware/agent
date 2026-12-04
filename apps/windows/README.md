@@ -25,6 +25,10 @@ node --test apps/windows/validation/*.test.mjs
 
 Native launch, runtime XAML, PasswordVault, title bar, accessibility, installation, real authenticated end-to-end behavior and installed upgrade are separate acceptance gates. Linux build outputs are never distributable.
 
+## Conversation sidebar acceptance
+
+On an interactive Windows desktop, set `TMPDIR` to a disposable scratch directory and run `pwsh -NoProfile -File apps/windows/validation/conversation-sidebar/run.ps1` from the repository root. The fixture builds a scratch copy, uses an in-memory session and loopback-only conversation endpoints, and does not restore account data, start the updater, or install anything. It drives rendered rows via Enter and UI Automation Invoke, then checks the exact detail requests, saved titles, transcripts, active highlights, and header geometry in pinned and compact layouts. Physical mouse/touch input is a separate acceptance check.
+
 ## Update panel acceptance
 
 Settings mounts the `EveryoneSoftware.WindowsCommon` update panel directly and uses its shared card chrome for the Agent-owned sections. Agent still owns the changelog, update discovery, package verification and restart. The shared panel displays checksum verification as a message in its busy download state; the restart action remains unavailable until verification finishes.

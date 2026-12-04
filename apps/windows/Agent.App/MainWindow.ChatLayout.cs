@@ -75,8 +75,9 @@ public sealed partial class MainWindow
 
         C<ListView>("History").ItemClick += async (_, e) =>
         {
-            if (busy || rendering || e.ClickedItem is not ListViewItem { Tag: string id }) return;
-            await GuardAsync(() => LoadConversationAsync(id));
+            // WinUI reports Content, not the container, for explicitly supplied ListViewItems.
+            if (busy || rendering || e.ClickedItem is not StackPanel { Tag: ConversationHistoryRow row }) return;
+            await GuardAsync(() => LoadConversationAsync(row));
         };
     }
 
@@ -193,11 +194,11 @@ public sealed partial class MainWindow
             {
                 var title = new TextBlock { Text = row.Title, FontSize = 12, TextWrapping = TextWrapping.Wrap,
                     MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
-                var content = new StackPanel { Spacing = 4 };
+                var content = new StackPanel { Spacing = 4, Tag = row };
                 content.Children.Add(title);
                 string date = row.LocalDate?.ToString("MMM d", CultureInfo.CurrentCulture) ?? "";
                 if (date.Length != 0) content.Children.Add(new TextBlock { Text = date, FontSize = 10, Foreground = Muted });
-                var entry = new ListViewItem { Content = content, Tag = row.Id, Padding = new Thickness(10, 10, 6, 10),
+                var entry = new ListViewItem { Content = content, Padding = new Thickness(10, 10, 6, 10),
                     HorizontalContentAlignment = HorizontalAlignment.Stretch };
                 AutomationProperties.SetName(entry, date.Length == 0 ? row.Title : row.Title + ", " + date);
                 ToolTipService.SetToolTip(entry, row.Title);
@@ -213,8 +214,8 @@ public sealed partial class MainWindow
     {
         foreach (var item in C<ListView>("History").Items.OfType<ListViewItem>())
         {
-            if (item.Tag is not string id) continue;
-            bool active = id == chat.ConversationId;
+            if (item.Content is not StackPanel { Tag: ConversationHistoryRow row }) continue;
+            bool active = row.Id == chat.ConversationId;
             if (active) item.Background = SelectedConversation;
             else item.ClearValue(Control.BackgroundProperty);
             AutomationProperties.SetItemStatus(item, active ? "Current conversation" : "");

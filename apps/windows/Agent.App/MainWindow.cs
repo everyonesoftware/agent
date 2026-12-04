@@ -179,10 +179,10 @@ public sealed partial class MainWindow:Window
         if(savedConversations.FirstOrDefault(item=>item.Id==chat.ConversationId) is {} current)chatTitle=current.Title;
         RenderConversationTitle();RenderConversationHistory();
     }
-    private async Task LoadConversationAsync(string id)
+    private async Task LoadConversationAsync(ConversationHistoryRow row)
     {
-        var c=Need();long epoch=accountEpoch;var result=await c.GetAsync("/api/conversations/"+Wire.Segment(id),accountLifetime.Token);if(!IsCurrentSession(c,epoch))return;
-        chat.Load(id,result);chatTitle=result["conversation"].Text("title","Conversation");RenderMessages(result.Items("messages").ToArray());UpdateActiveConversation();ShowSettings(false);
+        var c=Need();long epoch=accountEpoch;var result=await c.GetAsync("/api/conversations/"+Wire.Segment(row.Id),accountLifetime.Token);if(!IsCurrentSession(c,epoch))return;
+        chat.Load(row.Id,result);chatTitle=row.Title;RenderMessages(result.Items("messages").ToArray());UpdateActiveConversation();ShowSettings(false);
     }
     private void RenderMessages(JsonNode[]? stored=null)
     {
