@@ -52,12 +52,17 @@ test('empty feedback does not consume rows but nonempty Settings messages remain
 test('update offer keeps its product and version in the header, with collapsed cached change details', () => {
   assert.match(shell, /<ContentControl x:Name="UpdatesSection"[^>]*\/>/);
   assert.match(shell, /<ContentControl x:Name="ChangelogStaging"[^>]*Visibility="Collapsed"[^>]*>\s*<Expander x:Name="WhatsNew"[^>]*IsExpanded="False"[\s\S]*?x:Name="Changelog"/);
-  assert.match(read('Agent.App.csproj'), /PackageReference Include="EveryoneSoftware\.WindowsCommon" Version="\[0\.1\.7\]"/);
+  assert.match(read('Agent.App.csproj'), /PackageReference Include="EveryoneSoftware\.WindowsCommon" Version="\[0\.1\.15\]"/);
   assert.match(settings, /new WindowsUpdatesPanel\("Agent", installedVersion\)/);
   assert.match(settings, /C<ContentControl>\("UpdatesSection"\)\.Content = panel\.View/);
   assert.doesNotMatch(main + settings, /WhatsNew"\)\.Expanding|LoadNotesAsync/);
   assert.match(settings, /notes\.Improvements\.Count \+ notes\.Fixes\.Count/);
   assert.match(settings, /notesContent\.Children\.Add\(new Expander\s*\{\s*Header = "Commit details"/);
+});
+
+test('Settings applies the same Agent palette to the update badge and section badges', () => {
+  assert.match(settings, /panel\.SetBadgeColors\(SelectedConversation\.Color, Sage\.Color\);\s*C<ContentControl>\("UpdatesSection"\)\.Content = panel\.View/);
+  assert.match(settings, /var card = SettingsCard\.Create\(header, body, glyph\);\s*SettingsCard\.SetBadgeColors\(card, SelectedConversation\.Color, Sage\.Color\);\s*host\.Content = card/);
 });
 
 test('commit boxes are accessible native links with full Agent destinations', () => {

@@ -37,6 +37,7 @@ public sealed partial class MainWindow
 
         C<ContentControl>("ChangelogStaging").Content = null;
         var panel = new WindowsUpdatesPanel("Agent", installedVersion);
+        panel.SetBadgeColors(SelectedConversation.Color, Sage.Color);
         C<ContentControl>("UpdatesSection").Content = panel.View;
         panel.CheckRequested += async (_, _) => await GuardAsync(updates.CheckAsync, false);
         panel.DownloadRequested += async (_, _) => await GuardAsync(updates.DownloadAsync, false);
@@ -53,7 +54,9 @@ public sealed partial class MainWindow
         var body = (FrameworkElement)slots.Children[1];
         host.Content = null;
         slots.Children.Clear();
-        host.Content = SettingsCard.Create(header, body, glyph);
+        var card = SettingsCard.Create(header, body, glyph);
+        SettingsCard.SetBadgeColors(card, SelectedConversation.Color, Sage.Color);
+        host.Content = card;
     }
 
     private async Task LoadOpeningSettingsAsync()
