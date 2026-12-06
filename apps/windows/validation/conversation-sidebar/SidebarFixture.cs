@@ -107,9 +107,9 @@ public sealed partial class MainWindow
                 };
                 ListViewItem Row(string name) => history.Items.OfType<ListViewItem>()
                     .Single(item => AutomationProperties.GetName(item).StartsWith(name, StringComparison.Ordinal));
-                void PressEnter(ListViewItem row)
+                async Task PressEnter(ListViewItem row)
                 {
-                    Check(row.ActualHeight > 0 && row.Focus(FocusState.Keyboard) &&
+                    await Until(() => row.ActualHeight > 0 && row.Focus(FocusState.Keyboard) &&
                         ReferenceEquals(FocusManager.GetFocusedElement(root.XamlRoot), row), "rendered row has keyboard focus");
                     // The input recipient must be this fixture window or one of its descendants.
                     var input = GetFocus();
@@ -119,7 +119,7 @@ public sealed partial class MainWindow
                 }
 
                 bool HasTranscript(string prefix) => messages.Visibility == Visibility.Visible &&
-                    TextBlocks(messages).Select(text => text.Text).Where(text => text != "Agent" && text != "You")
+                    TextBlocks(messages).Select(text => text.Text).Where(text => text != "Daemon" && text != "You")
                         .SequenceEqual(new[] { prefix + " question", prefix + " transcript" });
                 bool IsActive(ListViewItem row) => ReferenceEquals(row.Background, SelectedConversation) &&
                     AutomationProperties.GetItemStatus(row) == "Current conversation";
@@ -128,9 +128,15 @@ public sealed partial class MainWindow
                     toggle.ActualWidth == 44 && toggle.ActualHeight == 44 && Left(plus) < Left(toggle) &&
                     Math.Abs(Left(toggle) + toggle.ActualWidth - (sidebar.ActualWidth - sidebar.Padding.Right - sidebar.BorderThickness.Right)) < 1;
 
+                if (Environment.GetEnvironmentVariable("AGENT_FIXTURE_APPEARANCE_ONLY") == "1")
+                {
+                    await LoadConversationAsync(ConversationHistory.Filter(savedConversations, "Beta", DateTimeOffset.Now, TimeZoneInfo.Local).Single());
+                }
+                else
+                {
                 Check(history.Items.OfType<ListViewItem>().Any(item => !item.IsEnabled && !item.IsTabStop), "date headings remain noninteractive");
                 var alpha = Row("Alpha prototype");
-                PressEnter(alpha);
+                await PressEnter(alpha);
                 await Until(() => sawItemClick, "Enter raises native ItemClick");
                 await Until(() => requests.Contains("/api/conversations/a"), "default list opens exact Alpha route");
                 await Until(() => !busy && HasTranscript("Alpha"), "default list renders Alpha transcript");
@@ -155,6 +161,28 @@ public sealed partial class MainWindow
                 Check(title.Text == "Beta prototype" && !sidebarOpen && search.Text == "" &&
                     IsActive(Row("Beta prototype")) && !IsActive(Row("Alpha prototype")), "drawer closes, clears search and marks only Beta active");
                 Check(requests.SequenceEqual(new[] { "/api/auth/me", "/api/conversations", "/api/conversations/a", "/api/conversations/b" }), "one GET per activation and no extra requests");
+                }
+
+                // Enter the existing Settings route without triggering unrelated live server reads.
+                NavigateSettings(true);
+                var choices = (RadioButtons)C<StackPanel>("AppearanceChoices").Children.Single();
+                var options = choices.Items.OfType<RadioButton>().ToArray();
+                await Until(() => options.All(option => option.XamlRoot is not null && option.ActualHeight > 0), "all six appearance choices are rendered");
+                Check(options.Length == 6 && choices.SelectedIndex == 0 && selectedTheme.Id == "fox", "Red fox is initially selected");
+                var appIcon = C<Image>("AppIcon");
+                var originalImage = appIcon.Source;
+                var surface = root.Background;
+                var oldAccent = Accent.Color;
+                long originalEpoch = accountEpoch;
+                var priorRequests = requests.ToArray();
+                Peer<ISelectionItemProvider>(options[1], PatternInterface.SelectionItem).Select();
+                await Until(() => selectedTheme.Id == "marten", "native appearance radio selection applies Pine marten");
+                Check(ReferenceEquals(root.Background, surface) && Accent.Color != oldAccent && !Equals(originalImage, appIcon.Source), "theme updates existing shell brushes and title artwork");
+                Check(accountEpoch == originalEpoch && chat.ConversationId == "b" && settingsOpen && HasTranscript("Beta"), "appearance leaves the route, account and conversation intact");
+                Check(appearance.Read() == "marten", "theme selection writes the isolated local preference");
+                Peer<ISelectionItemProvider>(options[0], PatternInterface.SelectionItem).Select();
+                await Until(() => selectedTheme.Id == "fox" && appearance.Read() == "fox", "switch back restores Red fox and persists it");
+                Check(requests.SequenceEqual(priorRequests), "appearance issues no network requests");
             }
             finally
             {

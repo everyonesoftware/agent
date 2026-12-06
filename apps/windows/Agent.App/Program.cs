@@ -22,8 +22,8 @@ public sealed partial class AgentApplication:Application,Microsoft.UI.Xaml.Marku
     public AgentApplication(){UnhandledException+=(_,e)=>StartupDiagnostics.Write(e.Exception);}
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        Resources.MergedDictionaries.Add(new XamlControlsResources());Resources["SystemAccentColor"]=Windows.UI.Color.FromArgb(255,180,214,163);
-        window=new MainWindow();RunningTaskbarIdentity.Attach(window);window.Activate();
+        Resources.MergedDictionaries.Add(new XamlControlsResources());
+        window=new MainWindow();window.AttachTaskbarIdentity();window.Activate();
         _=window.CheckOnStartupAsync();
     }
 }

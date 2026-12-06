@@ -64,7 +64,7 @@ class ControllerUiRegressionTest {
    val endpoint="http://127.0.0.1:${server.port}/"
    compose.runOnUiThread {
     if(edgeToEdgeChat) compose.activity.enableEdgeToEdge()
-    compose.activity.setContent { AgentTheme { AgentApp(controller) } }
+    compose.activity.setContent { DaemonTheme { AgentApp(controller) } }
     controller.login(endpoint,"fixture","fixture-password",false)
    }
    compose.waitUntil(30000) { !controller.state.value.busy }
@@ -212,7 +212,7 @@ class ControllerUiRegressionTest {
    compose.onNodeWithText("Saved account").performClick()
    compose.waitUntil(10000) { f.requests.any { it.path?.startsWith("/auth/start?")==true } && !f.controller.state.value.busy }
    assertEquals("/auth/start?mode=retry&profile_id=profile_abcdefghijklmnopqrstuv",f.requests.last { it.method=="POST" }.path)
-   compose.onNodeWithText("Agent password").assertDoesNotExist()
+   compose.onNodeWithText("Daemon password").assertDoesNotExist()
    f.click("Add account")
    assertEquals("/auth/start?mode=add",f.requests.last { it.method=="POST" }.path)
   }

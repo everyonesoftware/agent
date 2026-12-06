@@ -34,6 +34,31 @@ function Assert-TaskbarIcon([string]$Directory) {
         throw 'Missing/mismatched content-addressed taskbar icon'
     }
 }
+function Assert-DaemonArtwork([string]$Directory, [string]$Source, [switch]$StageAliases) {
+    $manifest = Get-Content -LiteralPath (Join-Path $Source 'Daemon/themes.json') -Raw | ConvertFrom-Json
+    $ids = @('fox','marten','hare','snow-leopard','mottled-cat','barn-owl')
+    if ($manifest.default -cne 'fox' -or ($manifest.themes.id -join ',') -cne ($ids -join ',')) { throw 'Unexpected Daemon theme catalog' }
+    $names = @('Agent.ico','Agent.png','Daemon/themes.json')
+    foreach ($id in $ids) { $names += "Daemon/$id.ico", "Daemon/$id.png" }
+    $destination = Join-Path $Directory 'Assets'
+    foreach ($name in $names) {
+        $sourceFile = Get-Item -LiteralPath (Join-Path $Source $name)
+        $targetFile = Get-Item -LiteralPath (Join-Path $destination $name)
+        if ($sourceFile.Length -le 0 -or $targetFile.Length -ne $sourceFile.Length -or
+            (Get-FileHash -LiteralPath $targetFile.FullName).Hash -cne (Get-FileHash -LiteralPath $sourceFile.FullName).Hash) {
+            throw "Published Daemon artwork mismatch: $name"
+        }
+    }
+    if ((Get-FileHash -LiteralPath (Join-Path $destination 'Agent.ico')).Hash -cne
+        (Get-FileHash -LiteralPath (Join-Path $destination 'Daemon/fox.ico')).Hash) { throw 'The packaged default icon must be Red fox' }
+    foreach ($id in ($ids | Where-Object { $_ -cne 'fox' })) {
+        $icon = Join-Path $destination "Daemon/$id.ico"
+        $hash = (Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash.ToLowerInvariant()
+        $alias = Join-Path $destination "Daemon/$id-$hash.ico"
+        if ($StageAliases) { Copy-Item -LiteralPath $icon -Destination $alias }
+        if ((Get-FileHash -LiteralPath $alias -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hash) { throw "Mismatched content-addressed icon for $id" }
+    }
+}
 function Assert-Payload([string]$Directory) {
     $files = @(Get-ChildItem -LiteralPath $Directory -Recurse -Force)
     foreach ($file in $files) { if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Payload must not contain links' } }
@@ -51,9 +76,7 @@ function Assert-Payload([string]$Directory) {
     if ($deps.runtimeTarget.name -notlike '*win-x64' -or -not $deps.libraries.ContainsKey("Agent/$Version")) { throw 'Payload dependency identity mismatch' }
     $info = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $Directory 'Agent.dll'))
     if ($info.ProductVersion -cne "$Version+$Commit") { throw 'Emitted informational version/source mismatch' }
-    foreach ($name in @('Agent.ico','Agent.png')) {
-        if ((Get-FileHash -LiteralPath (Join-Path $Directory "Assets/$name")).Hash -ne (Get-FileHash -LiteralPath (Join-Path $root "apps/windows/Agent.App/Assets/$name")).Hash) { throw 'Published brand bytes mismatch' }
-    }
+    Assert-DaemonArtwork $Directory (Join-Path $root 'apps/windows/Agent.App/Assets') -StageAliases
     Assert-TaskbarIcon $Directory
 }
 function Assert-Package([string]$PackagePath, [string]$PublishDirectory) {
@@ -129,7 +152,7 @@ try {
         Invoke-Checked 'dotnet' @('publish','Agent.App/Agent.App.csproj','-c','Release','-r','win-x64','--self-contained','true','-p:WindowsAppSDKSelfContained=true','-p:AppxGeneratePriEnabled=true','-p:ContinuousIntegrationBuild=true',"-p:Version=$Version","-p:InformationalVersion=$Version+$Commit",'-o',$publish)
         Assert-Payload $publish
         $env:VPK_ICON = Join-Path $publish 'Assets/Agent.ico'
-        Invoke-Checked 'dotnet' @('tool','run','vpk','--','[win]','pack','--packId','AgentWindows','--packVersion',$Version,'--packDir',$publish,'--mainExe','Agent.exe','--packTitle','Agent','--packAuthors','Everyone Software','--runtime','win-x64','--channel','win-x64','--framework','vcredist143-x64','--noPortable','--noDefaultExclude','--exclude','(?!)','--delta','None','--shortcuts','StartMenuRoot','--outputDir',$packed,'--yes','--skip-updates')
+        Invoke-Checked 'dotnet' @('tool','run','vpk','--','[win]','pack','--packId','AgentWindows','--packVersion',$Version,'--packDir',$publish,'--mainExe','Agent.exe','--packTitle','Daemon','--packAuthors','Everyone Software','--runtime','win-x64','--channel','win-x64','--framework','vcredist143-x64','--noPortable','--noDefaultExclude','--exclude','(?!)','--delta','None','--shortcuts','StartMenuRoot','--outputDir',$packed,'--yes','--skip-updates')
     } finally { Pop-Location }
     Assert-SourceIdentity
     $packageName = "AgentWindows-$Version-win-x64-full.nupkg"
@@ -152,7 +175,7 @@ try {
         $copied = Artifact (Join-Path $output $artifact.name)
         if ($copied.size -ne $artifact.size -or $copied.sha256 -cne $artifact.sha256) { throw 'Staged artifact byte mismatch' }
     }
-    Write-Output "Unsigned Agent $Version packaged. Native installed-window smoke is still required."
+    Write-Output "Unsigned Daemon $Version packaged. Native installed-window smoke is still required."
 } finally {
     $env:VPK_ICON = $previousIcon
     # Retain failed build diagnostics outside the publication inventory.

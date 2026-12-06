@@ -1,4 +1,4 @@
-name: Agent CI and release
+name: Daemon CI and release
 
 on:
   push:
@@ -120,7 +120,9 @@ jobs:
         run: node tests/web-retirement-browser.mjs "$RUNNER_TEMP/agent-legacy-pwa" "$RUNNER_TEMP/agent-browser"
 
       - name: Test native publication, real Git selection, changelog and download table contracts
-        run: node --test tests/native-*.test.mjs tests/current-downloads.test.mjs
+        run: |
+          npm ci --prefix scripts/branding --ignore-scripts --no-audit --no-fund
+          node --test tests/native-*.test.mjs tests/current-downloads.test.mjs
 
       - name: Select platform inputs against verified publications
         id: selection

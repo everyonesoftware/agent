@@ -383,7 +383,7 @@ class AgentController(private val store: SessionStore, private val scope: Corout
   val memory=api!!.get("/api/memories"); update { it.copy(memory=memory,notice="Memory saved") }
  }
  fun deleteMemory(entry: JsonObject) = action { api!!.request("DELETE","/api/memories/${enc(entry.text("id"))}",headers=mapOf("If-Match" to JsonPrimitive(entry.text("updated_at")).toString())); val memory=api!!.get("/api/memories"); update { it.copy(memory=memory) } }
- fun password(current: String, next: String, confirm: String) = action { require(next==confirm && next.length>=12 && next.toByteArray().size<=72) { "New passwords must match, with at least 12 characters and at most 72 bytes" }; api!!.request("POST","/api/auth/password",json("current_password" to current,"new_password" to next)); api!!.get("/api/auth/me"); update { it.copy(notice="Password changed. Other Agent sessions were signed out.") } }
+ fun password(current: String, next: String, confirm: String) = action { require(next==confirm && next.length>=12 && next.toByteArray().size<=72) { "New passwords must match, with at least 12 characters and at most 72 bytes" }; api!!.request("POST","/api/auth/password",json("current_password" to current,"new_password" to next)); api!!.get("/api/auth/me"); update { it.copy(notice="Password changed. Other Daemon sessions were signed out.") } }
  fun signOut() = action { api!!.request("POST","/api/auth/logout"); invalidate(); api!!.forget(); update { AgentState(endpoint=it.endpoint) } }
  fun changeServer() { invalidate(); api?.forget(); api=null; update { AgentState() } }
  fun history(provider: String, range: String = "24h", window: String = "") = action {

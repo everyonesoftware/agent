@@ -4,6 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -11,28 +14,43 @@ import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import java.net.InetAddress
 
 class NativeFlowTest {
+ private fun submitLogin(controller: AgentController, timeoutMillis: Long) {
+  val view = compose.activity.window.decorView
+  compose.runOnUiThread {
+   WindowInsetsControllerCompat(compose.activity.window, view).hide(WindowInsetsCompat.Type.ime())
+  }
+  compose.waitUntil(timeoutMillis) {
+   ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == false
+  }
+  compose.onNodeWithTag("login").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+  try {
+   compose.waitUntil(timeoutMillis) { compose.onAllNodesWithTag("composer").fetchSemanticsNodes().isNotEmpty() }
+  } catch (e: ComposeTimeoutException) {
+   throw AssertionError("Login did not open chat: ${controller.state.value.error}", e)
+  }
+ }
  @Test fun productionRouterChatAndSessionRestore() {
   val args=androidx.test.platform.app.InstrumentationRegistry.getArguments()
   val endpoint=requireNotNull(args.getString("agentFixture")) { "Pass -e agentFixture with the opt-in real-router fixture URL" }
   val store=SecureSessionStore(compose.activity)
   store.write(null)
   val controller=AgentController(store,CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate))
-  compose.runOnUiThread { compose.activity.setContent { AgentTheme { AgentApp(controller) } } }
+  compose.runOnUiThread { compose.activity.setContent { DaemonTheme { AgentApp(controller) } } }
+  compose.onNodeWithText("Create a Daemon account").performScrollTo().performClick()
   compose.onNodeWithTag("server").performTextInput(endpoint)
   compose.onNodeWithTag("username").performTextInput("android-${System.currentTimeMillis()}")
   compose.onNodeWithTag("password").performTextInput("native-fixture-password")
-  compose.onNodeWithText("Create an Agent account").performClick()
-  compose.onNodeWithTag("login").performClick()
-  compose.waitUntil(30000) { compose.onAllNodesWithTag("composer").fetchSemanticsNodes().isNotEmpty() }
+  submitLogin(controller, 30000)
   compose.onNodeWithTag("composer").performTextInput("Native Android real-router acceptance")
   compose.onNodeWithTag("send").performClick()
   compose.waitUntil(30000) { compose.onAllNodesWithText("Native acceptance fixture reply. This response traversed the real Agent server and local test provider.").fetchSemanticsNodes().isNotEmpty() }
   assertNotNull(store.read())
   controller.close()
   val restored=AgentController(store,CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate))
-  compose.runOnUiThread { compose.activity.setContent { AgentTheme { AgentApp(restored) } } }
+  compose.runOnUiThread { compose.activity.setContent { DaemonTheme { AgentApp(restored) } } }
   compose.waitUntil(30000) { compose.onAllNodesWithTag("composer").fetchSemanticsNodes().isNotEmpty() }
   compose.onNodeWithContentDescription("Conversations").performClick()
   compose.onNodeWithText("Native Android real-router acceptance").assertExists()
@@ -53,7 +71,7 @@ class NativeFlowTest {
   }
   try {
    compose.runOnUiThread {
-    compose.activity.setContent { AgentTheme { AgentApp(controller) } }
+    compose.activity.setContent { DaemonTheme { AgentApp(controller) } }
     controller.login(endpoint,"android-search-${System.currentTimeMillis()}","native-fixture-password",true)
    }
    idle()
@@ -131,13 +149,13 @@ class NativeFlowTest {
     }
     return MockResponse().setHeader("Content-Type","application/json").setBody(body).apply { if(r.path == "/api/auth/login") setHeader("Set-Cookie","everyoneagent_session=fixture; Path=/; HttpOnly") }
    } }
+   server.start(InetAddress.getByName("127.0.0.1"), 0)
    val controller = AgentController(MemorySessionStore(), CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate))
-   compose.runOnUiThread { compose.activity.setContent { AgentTheme { AgentApp(controller) } } }
-   compose.onNodeWithTag("server").performTextInput(server.url("/").toString())
+   compose.runOnUiThread { compose.activity.setContent { DaemonTheme { AgentApp(controller) } } }
+   compose.onNodeWithTag("server").performTextInput("http://127.0.0.1:${server.port}/")
    compose.onNodeWithTag("username").performTextInput("fixture")
    compose.onNodeWithTag("password").performTextInput("fixture-not-real-password")
-   compose.onNodeWithTag("login").performClick()
-   compose.waitUntil(20000) { compose.onAllNodesWithTag("composer").fetchSemanticsNodes().isNotEmpty() }
+   submitLogin(controller, 20000)
    compose.onNodeWithTag("composer").performTextInput("hello")
    compose.onNodeWithTag("send").performClick()
    compose.waitUntil(20000) { compose.onAllNodesWithText("Fixture reply").fetchSemanticsNodes().isNotEmpty() }
@@ -145,7 +163,7 @@ class NativeFlowTest {
    compose.onNodeWithText("Saved chat").performClick()
    compose.waitUntil(20000) { compose.onAllNodesWithText("saved answer").fetchSemanticsNodes().isNotEmpty() }
    compose.onNodeWithContentDescription("Settings").performClick()
-   listOf("Updates","Connection","ChatGPT Connection","Web Research","Permissions","Memory","Reset Password","Sign Out").forEach { section -> compose.onNodeWithTag("settings-scroll").performScrollToNode(hasText(section)); compose.onNodeWithText(section).assertExists() }
+   listOf("Themes","Updates","Connection","ChatGPT Connection","Web Research","Permissions","Memory","Reset Password","Sign Out").forEach { section -> compose.onNodeWithTag("settings-scroll").performScrollToNode(hasText(section)); compose.onNodeWithText(section).assertExists() }
    assertTrue(server.requestCount >= 9)
    controller.close()
   }

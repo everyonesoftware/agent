@@ -1,19 +1,16 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
+import { initWasm, Resvg } from './branding/node_modules/@resvg/resvg-wasm/index.mjs';
 
-// Approved Classic ring, in a 64-unit rounded square. Keep the SVG and
-// antialiased RGB raster geometry together; no fonts or rendering dependencies.
 const root = new URL('../', import.meta.url);
-const sage = [0xb4, 0xd6, 0xa3];
-const ink = [0x18, 0x21, 0x1a];
-const backdrop = [0x18, 0x1b, 0x1a];
-const radius = 19 * .84375;
-const halfStroke = 2 * .84375;
-const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><rect width="64" height="64" rx="15" fill="#b4d6a3"/><g transform="translate(5 5) scale(.84375)"><circle cx="32" cy="32" r="19" stroke="#18211a" stroke-width="4"/></g></svg>\n';
+const branding = new URL('branding/', import.meta.url);
+const catalog = JSON.parse(readFileSync(new URL('themes.json', branding)));
+await initWasm(readFileSync(new URL('node_modules/@resvg/resvg-wasm/index_bg.wasm', branding)));
 
 function crc(bytes) {
  let value = 0xffffffff;
@@ -31,21 +28,12 @@ function chunk(type, bytes) {
  result.writeUInt32BE(crc(result.subarray(4, -4)), result.length - 4);
  return result;
 }
-function png(size) {
+function rgbPng(image) {
+ const size = image.width;
  const data = Buffer.alloc(size * (1 + size * 3));
- const samples = 4;
- for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-  const sum = [0, 0, 0];
-  for (let sy = 0; sy < samples; sy++) for (let sx = 0; sx < samples; sx++) {
-   const px = (x + (sx + .5) / samples) * 64 / size;
-   const py = (y + (sy + .5) / samples) * 64 / size;
-   const dx = Math.max(Math.abs(px - 32) - 17, 0);
-   const dy = Math.max(Math.abs(py - 32) - 17, 0);
-   const distance = Math.hypot(px - 32, py - 32);
-   const color = Math.hypot(dx, dy) > 15 ? backdrop : Math.abs(distance - radius) <= halfStroke ? ink : sage;
-   for (let channel = 0; channel < 3; channel++) sum[channel] += color[channel];
-  }
-  for (let channel = 0; channel < 3; channel++) data[y * (1 + size * 3) + 1 + x * 3 + channel] = Math.round(sum[channel] / (samples * samples));
+ const pixels = image.pixels;
+ for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) for (let c = 0; c < 3; c++) {
+  data[y * (1 + size * 3) + 1 + x * 3 + c] = pixels[(y * size + x) * 4 + c];
  }
  const header = Buffer.alloc(13);
  header.writeUInt32BE(size);
@@ -54,25 +42,73 @@ function png(size) {
  header[9] = 2; // RGB8, matching the existing Windows ICO generator.
  return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), chunk('IHDR', header), chunk('IDAT', deflateSync(data, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
-const large = png(512);
-const outputs = new Map([
- ['pwa/icons/agent.svg', Buffer.from(svg)],
- ['pwa/icons/icon-512.png', large], // Native build input, not a served web asset.
- ['apps/android/app/src/main/res/drawable-nodpi/agent_icon.png', large],
- ['apps/windows/Agent.App/Assets/Agent.png', large],
-]);
 const check = process.argv.includes('--check');
-for (const [path, bytes] of outputs) {
+const android = 'apps/android/app/src/main/';
+const windows = 'apps/windows/Agent.App/Assets/';
+const output = (path, data) => {
+ const file = fileURLToPath(new URL(path, root));
+ const bytes = Buffer.from(data);
  if (check) {
-  if (!readFileSync(new URL(path, root)).equals(bytes)) throw new Error(`Stale Classic ring artwork: ${path}`);
- } else writeFileSync(new URL(path, root), bytes);
-}
-const windowsGenerator = fileURLToPath(new URL('apps/windows/generate-icons.mjs', root));
-if (check) {
- const temporary = mkdtempSync(join(tmpdir(), 'agent-branding-'));
- try {
-  execFileSync(process.execPath, [windowsGenerator, temporary]);
-  if (!readFileSync(join(temporary, 'Agent.ico')).equals(readFileSync(new URL('apps/windows/Agent.App/Assets/Agent.ico', root)))) throw new Error('Stale Classic ring Windows ICO');
- } finally { rmSync(temporary, { recursive: true, force: true }); }
-} else execFileSync(process.execPath, [windowsGenerator], { stdio: 'inherit' });
-console.log(`${check ? 'Verified' : 'Generated'} Classic ring web, Android and Windows artwork.`);
+  // Git checkouts can convert generated text to CRLF.
+  let actual = readFileSync(file);
+  if (/\.(svg|xml|css|js|json)$/.test(file)) actual = Buffer.from(actual.toString().replaceAll('\r\n', '\n'));
+  if (!actual.equals(bytes)) throw new Error(`Stale Daemon asset: ${path}`);
+ } else {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, bytes);
+ }
+};
+const settings = JSON.stringify(catalog, null, 2) + '\n';
+output('pwa/daemon-themes.json', settings);
+output(android + 'assets/daemon-themes.json', settings);
+output(windows + 'Daemon/themes.json', settings);
+const props = { background:'background', surface:'surface', field:'field', border:'line', text:'text', muted:'muted', accent:'accent', onAccent:'on-accent', selection:'selection' };
+output('pwa/daemon-themes.css', catalog.themes.map(theme => {
+ const selector = (theme.id === catalog.default ? ':root, ' : '') + `:root[data-daemon-theme="${theme.id}"]`;
+ const tokens = Object.entries(props).map(([key, name]) => `--${name}: ${theme[key]};`).join(' ');
+ return `${selector} { ${tokens} --brand-icon: url('/icons/daemon-${theme.id}.svg'); }`;
+}).join('\n') + '\n');
+const web = readFileSync(new URL('web-appearance.js', branding), 'utf8').replaceAll('\r\n', '\n');
+output('pwa/daemon-appearance.js', `/* Generated by scripts/generate-branding.mjs. */\n(() => {\nconst catalog = ${JSON.stringify(catalog)};\n${web}})();\n`);
+
+const temporary = mkdtempSync(join(tmpdir(), 'daemon-branding-'));
+const winGenerator = fileURLToPath(new URL('apps/windows/generate-icons.mjs', root));
+const render = (svg, options) => new Resvg(svg, options).render();
+const colors = ['<?xml version="1.0" encoding="utf-8"?>', '<resources>'];
+try {
+ for (const {id, iconBackground, surface} of catalog.themes) {
+  const svg = readFileSync(new URL(`icons/daemon-${id}.svg`, branding), 'utf8').replaceAll('\r\n', '\n');
+  const androidId = 'daemon_' + id.replaceAll('-', '_');
+  const artwork = svg.replace(/<rect\b[^>]*\/>/, '');
+  if (artwork === svg || !svg.includes(`fill="${iconBackground}"`)) throw new Error(`Unexpected tile artwork: ${id}`);
+  const adaptive = artwork.replace('</title>', '</title><g transform="translate(21 21) scale(.672)">').replace('</svg>', '</g></svg>');
+  const mono = adaptive.replace(/(?:fill|stroke)="#[0-9a-f]{6}"/g, paint => paint.replace(/#[0-9a-f]{6}/, '#ffffff'));
+  const portable = render(svg).asPng();
+  const rgb = rgbPng(render(svg, { background: surface }));
+  output(`pwa/icons/daemon-${id}.svg`, svg);
+  output(android + `res/drawable-nodpi/${androidId}.png`, portable);
+  output(android + `res/drawable-nodpi/${androidId}_foreground.png`, render(adaptive).asPng());
+  output(android + `res/drawable-nodpi/${androidId}_mono.png`, render(mono).asPng());
+  output(android + `res/mipmap-nodpi/${androidId}.png`, portable);
+  colors.push(`    <color name="${androidId}_background">${iconBackground}</color>`);
+  for (const api of [26, 33]) {
+   output(android + `res/mipmap-anydpi-v${api}/${androidId}.xml`, `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/${androidId}_background" />\n    <foreground android:drawable="@drawable/${androidId}_foreground" />\n${api === 33 ? `    <monochrome android:drawable="@drawable/${androidId}_mono" />\n` : ''}</adaptive-icon>\n`);
+  }
+  output(windows + `Daemon/${id}.png`, portable);
+  const scratchPng = join(temporary, `${id}.png`), scratchIco = join(temporary, `${id}.ico`);
+  writeFileSync(scratchPng, rgb);
+  execFileSync(process.execPath, [winGenerator, scratchIco, scratchPng]);
+  const ico = readFileSync(scratchIco);
+  output(windows + `Daemon/${id}.ico`, ico);
+  if (id === catalog.default) {
+   output('pwa/icons/agent.svg', svg);
+   output('pwa/icons/icon-512.png', rgb);
+   output(android + 'res/drawable-nodpi/agent_icon.png', rgb);
+   output(windows + 'Agent.png', rgb);
+   output(windows + 'Agent.ico', ico);
+   output(windows + `Agent-${createHash('sha256').update(ico).digest('hex')}.ico`, ico);
+  }
+ }
+} finally { rmSync(temporary, { recursive:true, force:true }); }
+output(android + 'res/values/daemon_icon_colors.xml', [...colors, '</resources>', ''].join('\n'));
+console.log(`${check ? 'Verified' : 'Generated'} Daemon web, Android and Windows artwork.`);

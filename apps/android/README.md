@@ -1,4 +1,4 @@
-# Agent Android
+# Daemon Android
 
 Native Kotlin/Compose client; protocol and privacy boundaries are in
 `../../docs/NATIVE-CLIENT-CONTRACT.md`.
@@ -15,6 +15,12 @@ node --test apps/android/*.test.mjs
 Read the JUnit XML under `app/build/test-results/testDebugUnitTest`; compilation
 alone is not native execution. Use only an explicitly task-owned emulator serial.
 Do not restart the shared adb server or operate on another task's emulator.
+
+Settings → Themes switches the palette and matching launcher icon on this device,
+independently of the signed-in account. Red fox is the clean-install default.
+The other themes are Pine marten, Arctic hare, Snow leopard, Mottled cat, and
+Barn owl. Launchers control icon refresh timing; a pinned icon that still points
+at an old entry may need to be removed and re-added.
 
 For controller-only feedback while another worker owns the Gradle outputs,
 use the already resolved pinned Kotlin/JUnit dependencies (no downloads or
@@ -55,7 +61,7 @@ Install both debug APKs on the owned emulator, reverse only its port, and run:
 ```sh
 adb -s "$OWNED_SERIAL" reverse tcp:19371 tcp:19371
 adb -s "$OWNED_SERIAL" shell am instrument -w -r -e agentFixture http://127.0.0.1:19371/ com.everyonesoftware.agent.test/androidx.test.runner.AndroidJUnitRunner > "$RESULT_LOG" 2>&1
-node apps/android/verify-instrumentation.mjs "$RESULT_LOG" 13
+node apps/android/verify-instrumentation.mjs "$RESULT_LOG" 14
 ```
 
 The full suite requires `agentFixture`; omitting it must not report a false pass.
@@ -65,6 +71,9 @@ The search permission test registers a disposable account and uses ordinary Send
 for both a model-proposed search and a reply without tools. It exercises inline
 approval, grant readback, revocation and Cancel against the real router, using
 only the fixture's synthetic Brave transport.
+The theme regression uses its own loopback fixture to test all six Settings
+choices, rendered header and launcher icons, activity continuity, and startup
+launcher reconciliation after package-manager overrides are reset.
 The validator requires the exact JUnit total and final instrumentation completion,
 and rejects failures, crashes, assumption skips and truncated output. adb may exit
 zero on a failed test. Keep long instrumentation commands in tracked background

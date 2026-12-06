@@ -1,6 +1,10 @@
-# Agent native Windows
+# Daemon for Windows
 
 Native WinUI 3 runtime-XAML client (`Agent.App`, executable `Agent.exe`), shared protocol/update logic in `Agent.Core`, xUnit tests in `Agent.Core.Tests`. Package identity: `AgentWindows`. No WebView or local model runtime.
+
+Appearance is local to the installation, separate from the protected sign-in and server address, and defaults to Red fox. Settings keeps the same open window and session when switching themes. The packaged application icon always remains Red fox. Windows may use the packaged shortcut icon for pinned or grouped taskbar buttons even when the live HWND supplies a different icon.
+
+The installer display title is Daemon. Velopack installs the root launcher `Daemon.exe` while keeping `current/Agent.exe` and the `AgentWindows` package ID. An in-place upgrade can also leave the previous root `Agent.exe`; the running window accepts either launcher. The application does not rename links or user pins; Velopack owns shortcut maintenance. Fresh install, existing-install shortcut migration, and taskbar repaint are separate acceptance checks.
 
 ## CI interface
 

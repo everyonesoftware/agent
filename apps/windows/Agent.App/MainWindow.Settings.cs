@@ -27,6 +27,7 @@ public sealed partial class MainWindow
             settingsControls.Add(attribute.Value, root.FindName(attribute.Value)
                 ?? throw new InvalidOperationException($"Missing Settings control: {attribute.Value}"));
 
+        MountSettingsCard(C<ContentControl>("AppearanceSection"), "\uE790");
         MountSettingsCard(C<ContentControl>("ConnectionSection"), "\uE968");
         MountSettingsCard(C<ContentControl>("ChatGPTSection"), "\uE8BD");
         MountSettingsCard(C<ContentControl>("ResearchSection"), "\uE721");
@@ -36,8 +37,7 @@ public sealed partial class MainWindow
         MountSettingsCard(C<ContentControl>("SignOutSection"), "\uF3B1");
 
         C<ContentControl>("ChangelogStaging").Content = null;
-        var panel = new WindowsUpdatesPanel("Agent", installedVersion);
-        panel.SetBadgeColors(SelectedConversation.Color, Sage.Color);
+        var panel = new WindowsUpdatesPanel("Daemon", installedVersion);
         C<ContentControl>("UpdatesSection").Content = panel.View;
         panel.CheckRequested += async (_, _) => await GuardAsync(updates.CheckAsync, false);
         panel.DownloadRequested += async (_, _) => await GuardAsync(updates.DownloadAsync, false);
@@ -47,7 +47,7 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    private static void MountSettingsCard(ContentControl host, string glyph)
+    private void MountSettingsCard(ContentControl host, string glyph)
     {
         var slots = (StackPanel)host.Content;
         var header = (FrameworkElement)slots.Children[0];
@@ -55,7 +55,9 @@ public sealed partial class MainWindow
         host.Content = null;
         slots.Children.Clear();
         var card = SettingsCard.Create(header, body, glyph);
-        SettingsCard.SetBadgeColors(card, SelectedConversation.Color, Sage.Color);
+        card.Background = palette[PaletteRole.Surface];
+        card.BorderBrush = palette[PaletteRole.Border];
+        settingsCards.Add(card);
         host.Content = card;
     }
 
@@ -119,7 +121,7 @@ public sealed partial class MainWindow
     {
         var badge = C<TextBlock>("ConnectionBadge");
         badge.Text = status + "  ↻";
-        if (connected) badge.Foreground = Sage;
+        if (connected) badge.Foreground = Accent;
         else badge.ClearValue(TextBlock.ForegroundProperty);
         AutomationProperties.SetName(C<Button>("RefreshConnection"), "Refresh ChatGPT connection status: " + status);
     }
@@ -150,7 +152,7 @@ public sealed partial class MainWindow
             activeProfile=profiles.Text("active_profile_id");usage=null;connectionId="";accountView.MarkLoaded(SettingsSection.Provider);
             bool ready=status.Flag("connected")&&status.Flag("plan_usage_enabled");
             SetConnectionBadge(ready ? "Connected" : status.Flag("connected") ? "Permission required" : status.Flag("oauth_selected") ? "Sign-in required" : "Not connected", ready);
-            SetSettingsText("ProviderMessage", ready ? "" : "Connect your ChatGPT account to Agent with Codex.");
+            SetSettingsText("ProviderMessage", ready ? "" : "Connect your ChatGPT account to Daemon with Codex.");
             rendering=true;try
             {
                 C<ComboBox>("Accounts").Items.Clear();foreach(var profile in profiles.Items("profiles"))
@@ -194,7 +196,7 @@ public sealed partial class MainWindow
             string label=minutes==300?"5-hour window":minutes==10080?"Weekly window":window.Text("label","Allowance window");
             var row=new StackPanel{Spacing=6};row.Children.Add(Text((remaining is null?"Unavailable":$"{remaining:0.#}% remaining")+" · "+label));
             row.Children.Add(Text(reset>DateTimeOffset.UtcNow.ToUnixTimeSeconds()?"Resets "+DateTimeOffset.FromUnixTimeSeconds(reset).ToLocalTime().ToString("g"):"Reset time unavailable",12));
-            if(remaining is not null){var meter=new ProgressBar{Minimum=0,Maximum=100,Value=remaining.Value,Foreground=Sage};Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(meter,label+" remaining"+(stale?" (last known)":""));row.Children.Add(meter);}panel.Children.Add(row);
+            if(remaining is not null){var meter=new ProgressBar{Minimum=0,Maximum=100,Value=remaining.Value,Foreground=Accent};Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(meter,label+" remaining"+(stale?" (last known)":""));row.Children.Add(meter);}panel.Children.Add(row);
         }
         if(usage?["snapshot"] is not null&&panel.Children.Count==0)panel.Children.Add(Text("Allowance windows are unavailable. Refresh to try again."));
         panel.Visibility = panel.Children.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -227,7 +229,7 @@ public sealed partial class MainWindow
     private async Task ChangeProfileAsync(string profile,bool disconnect)
     {
         accountView.Require(SettingsSection.Provider);if(profile==""||device is not null)return;var c=Need();long epoch=accountEpoch;
-        var password=new PasswordBox{Header="Agent password (not your ChatGPT password)"};var panel=new StackPanel{Spacing=12};panel.Children.Add(Text(disconnect?"Your saved conversations and subscription are kept. Tokens are cleared on this server; remote revocation may not be confirmed.":"Confirm the change of active ChatGPT account."));panel.Children.Add(password);
+        var password=new PasswordBox{Header="Daemon password (not your ChatGPT password)"};var panel=new StackPanel{Spacing=12};panel.Children.Add(Text(disconnect?"Your saved conversations and subscription are kept. Tokens are cleared on this server; remote revocation may not be confirmed.":"Confirm the change of active ChatGPT account."));panel.Children.Add(password);
         try
         {
             if(await AskAsync(disconnect?"Disconnect ChatGPT?":"Switch ChatGPT account?",panel,disconnect?"Disconnect":"Switch account")!=ContentDialogResult.Primary)return;
@@ -297,16 +299,16 @@ public sealed partial class MainWindow
         accountView.Require(SettingsSection.Account);var c=Need();long epoch=accountEpoch;string current=C<PasswordBox>("CurrentPassword").Password,next=C<PasswordBox>("NewPassword").Password,confirm=C<PasswordBox>("ConfirmPassword").Password;
         C<PasswordBox>("CurrentPassword").Password=C<PasswordBox>("NewPassword").Password=C<PasswordBox>("ConfirmPassword").Password="";
         if(next!=confirm||next.EnumerateRunes().Count()<12||Encoding.UTF8.GetByteCount(next)>72)throw new ArgumentException("New passwords must match and contain at least 12 characters and at most 72 UTF-8 bytes.");
-        await c.PostAsync("/api/auth/password",new{current_password=current,new_password=next},accountLifetime.Token);if(!IsCurrentSession(c,epoch))return;await c.GetAsync("/api/auth/me",accountLifetime.Token);Notify("Password updated. Other Agent sessions were signed out.",false);
+        await c.PostAsync("/api/auth/password",new{current_password=current,new_password=next},accountLifetime.Token);if(!IsCurrentSession(c,epoch))return;await c.GetAsync("/api/auth/me",accountLifetime.Token);Notify("Password updated. Other Daemon sessions were signed out.",false);
     }
     private async Task SignOutAsync()
     {
-        var c=Need();if(await AskAsync("Sign out on this device?",Text("Saved conversations remain on your Agent server."),"Sign out")!=ContentDialogResult.Primary)return;
+        var c=Need();if(await AskAsync("Sign out on this device?",Text("Saved conversations remain on your Daemon server."),"Sign out")!=ContentDialogResult.Primary)return;
         await c.SignOutAsync(accountLifetime.Token);ClearAccount();
     }
     private async Task ChangeServerAsync()
     {
-        if(await AskAsync("Change Agent server?",Text("This clears the current local session and account-scoped views. It does not delete server conversations."),"Change server")!=ContentDialogResult.Primary)return;
+        if(await AskAsync("Change Daemon server?",Text("This clears the current local session and account-scoped views. It does not delete server conversations."),"Change server")!=ContentDialogResult.Primary)return;
         if(device is not null)await CancelDeviceAsync();if(client is not null){await client.SignOutAsync(accountLifetime.Token);}ClearAccount();C<TextBox>("Endpoint").Focus(FocusState.Programmatic);
     }
     private void RenderUpdates(WindowsUpdateStatus status)

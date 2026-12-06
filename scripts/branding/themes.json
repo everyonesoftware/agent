@@ -1,0 +1,11 @@
+{
+  "default": "fox",
+  "themes": [
+    {"id":"fox","name":"Red fox","background":"#24201f","surface":"#1b1718","field":"#2d2626","border":"#473738","text":"#fae9df","muted":"#c7ada7","accent":"#f6a07c","onAccent":"#322018","selection":"#49302e","iconBackground":"#513439"},
+    {"id":"marten","name":"Pine marten","background":"#232720","surface":"#1a1e18","field":"#2b3127","border":"#424b39","text":"#eef1e5","muted":"#b8c2ad","accent":"#c5d6a6","onAccent":"#202917","selection":"#37442e","iconBackground":"#566248"},
+    {"id":"hare","name":"Arctic hare","background":"#1c2829","surface":"#151e1f","field":"#223234","border":"#35494a","text":"#e9f1ed","muted":"#afc4c1","accent":"#ade0d8","onAccent":"#193331","selection":"#2b4544","iconBackground":"#244849"},
+    {"id":"snow-leopard","name":"Snow leopard","background":"#202631","surface":"#171c26","field":"#283140","border":"#3c4a61","text":"#edf0fa","muted":"#b3bfd3","accent":"#afc9f0","onAccent":"#1e2c43","selection":"#344763","iconBackground":"#25374d"},
+    {"id":"mottled-cat","name":"Mottled cat","background":"#2a232d","surface":"#201a22","field":"#332a36","border":"#4b3d50","text":"#f3e8f0","muted":"#c7b4c8","accent":"#e0bce8","onAccent":"#392341","selection":"#493653","iconBackground":"#453742"},
+    {"id":"barn-owl","name":"Barn owl","background":"#29271e","surface":"#201e16","field":"#333025","border":"#4b4533","text":"#f5eedc","muted":"#c7bda3","accent":"#f0cb8c","onAccent":"#372b16","selection":"#4b3f28","iconBackground":"#424d30"}
+  ]
+}

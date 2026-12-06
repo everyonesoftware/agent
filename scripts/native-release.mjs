@@ -132,13 +132,14 @@ export function discover(remote) {
 }
 export function publishInventory(remote,{commit,count,items,notes=''}) {
   if(!sha.test(commit)||!Number.isSafeInteger(count)||count<1||!items.length) throw new Error('Invalid publication request.');
-  const tag=`v0.1.${count}`, title=`Agent 0.1.${count}`;
+  const tag=`v0.1.${count}`, title=`Daemon 0.1.${count}`;
   for(const i of items) verifyPlatform(i.platform,i.files,{commit,count});
   let r=remote.list().find(r=>r.tag_name===tag);
   if(r) {
     let tagCommit;
     try { tagCommit=remote.tag(tag); } catch(error) { if(!r.draft||!/HTTP 404/.test(error.message))throw error; }
-    if(r.target_commitish!==commit||r.name!==title||r.prerelease||(tagCommit&&tagCommit!==commit)) throw new Error('Existing release source identity conflict.');
+    // Accept the old display name for an idempotent rerun; never retitle a historical release.
+    if(r.target_commitish!==commit||![title,`Agent 0.1.${count}`].includes(r.name)||r.prerelease||(tagCommit&&tagCommit!==commit)) throw new Error('Existing release source identity conflict.');
   }
   else {r=remote.create({tag_name:tag,target_commitish:commit,name:title,body:notes,draft:true,prerelease:false,make_latest:'false'});if(r.target_commitish!==commit||r.tag_name!==tag) throw new Error('Release creation readback mismatch.');}
   const stableAsset = asset => Object.fromEntries(Object.entries(asset).filter(([key])=>key!=='download_count'));

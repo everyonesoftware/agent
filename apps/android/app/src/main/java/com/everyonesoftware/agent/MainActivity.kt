@@ -9,7 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.Image
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,7 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -59,24 +59,21 @@ class MainActivity: ComponentActivity() {
  override fun onCreate(savedInstanceState: Bundle?) {
   super.onCreate(savedInstanceState)
   val model=ViewModelProvider(this)[AgentViewModel::class.java]
-  setContent { AgentTheme { AgentApp(model.controller,model.updates) } }
+  setContent { DaemonTheme { AgentApp(model.controller,model.updates) } }
  }
 }
-@Composable fun AgentTheme(content: @Composable ()->Unit) {
- MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xffb4d6a3),onPrimary=Color(0xff1c281a),background=Color(0xff202322),surface=Color(0xff202322),surfaceContainer=Color(0xff252a27),onSurface=Color(0xffe1e6e2),outline=Color(0xff333936)),content=content)
-}
-@Composable private fun AgentBrand(style: TextStyle) {
+@Composable private fun DaemonBrand(style: TextStyle) {
  Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-  Image(painterResource(R.drawable.agent_icon),contentDescription=null,modifier=Modifier.size(26.dp))
-  Text("Agent",style=style)
+  DaemonArtwork(LocalDaemonAppearance.current.current, Modifier.size(26.dp))
+  Text("Daemon",style=style)
  }
 }
 @Composable private fun Field(label: String,value: String,change: (String)->Unit,secret: Boolean=false,tag: String="",enabled: Boolean=true) {
- OutlinedTextField(value,change,label={ Text(label) },modifier=Modifier.fillMaxWidth().testTag(tag),enabled=enabled,visualTransformation=if(secret) PasswordVisualTransformation() else VisualTransformation.None,singleLine=true)
+ OutlinedTextField(value,change,label={ Text(label) },modifier=Modifier.fillMaxWidth().testTag(tag),enabled=enabled,visualTransformation=if(secret) PasswordVisualTransformation() else VisualTransformation.None,singleLine=true,colors=daemonFieldColors())
 }
 @Composable private fun Action(label: String,enabled: Boolean=true,click: ()->Unit) { OutlinedButton(onClick=click,enabled=enabled) { Text(label) } }
 @Composable private fun Section(title: String,content: @Composable ColumnScope.()->Unit) {
- Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) { Text(title,style=MaterialTheme.typography.titleLarge); Surface(color=Color(0xff252a27),shape=MaterialTheme.shapes.medium) { Column(Modifier.padding(16.dp).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp),content=content) } }
+ Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) { Text(title,style=MaterialTheme.typography.titleLarge); Surface(color=MaterialTheme.colorScheme.surfaceContainer,shape=MaterialTheme.shapes.medium) { Column(Modifier.padding(16.dp).fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp),content=content) } }
 }
 @Composable private fun Disclosure(title: String,onOpen: ()->Unit={},content: @Composable ()->Unit) {
  var open by remember { mutableStateOf(false) }
@@ -85,10 +82,11 @@ class MainActivity: ComponentActivity() {
 }
 @Composable fun AgentApp(controller: AgentController,updates: UpdateManager?=null) {
  val state by controller.state.collectAsState()
+ val scheme=MaterialTheme.colorScheme
  BackHandler(state.screen!="chat" && state.user!=null) { controller.navigate("chat") }
  // Keep the background full-window, but inset every screen and the drawer together.
- MaterialTheme { Surface(Modifier.fillMaxSize()) { Box(Modifier.fillMaxSize().safeDrawingPadding()) {
- if(state.restoring) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Column(horizontalAlignment=Alignment.CenterHorizontally) { AgentBrand(style=MaterialTheme.typography.headlineMedium); CircularProgressIndicator(); Text("Loading Agent…") } }
+ Surface(Modifier.fillMaxSize(),color=scheme.background) { Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+ if(state.restoring) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { Column(horizontalAlignment=Alignment.CenterHorizontally) { DaemonBrand(style=MaterialTheme.typography.headlineMedium); CircularProgressIndicator(); Text("Loading Daemon…") } }
  else if(state.user==null) Login(controller,state)
  else key(state.endpoint,state.user?.text("id"),state.user?.text("username")) {
  val drawer=rememberDrawerState(DrawerValue.Closed); val scope=rememberCoroutineScope()
@@ -123,7 +121,7 @@ class MainActivity: ComponentActivity() {
   if(filter.isEmpty()) state.conversations else state.conversations.filter { it.drawerTitle().contains(filter,ignoreCase=true) }
  }
  ModalNavigationDrawer(drawerState=drawer,drawerContent={ ModalDrawerSheet(
-  drawerContainerColor=Color(0xff181b1a),
+  drawerContainerColor=MaterialTheme.colorScheme.surface,
   modifier=Modifier.onPreviewKeyEvent { event ->
    if(event.key!=Key.Escape || !drawer.isOpen) false
    else when(event.type) {
@@ -142,7 +140,7 @@ class MainActivity: ComponentActivity() {
   }
  ) {
   Row(Modifier.fillMaxWidth().padding(start=24.dp,end=8.dp,top=8.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically) {
-   Box(Modifier.weight(1f)) { AgentBrand(style=MaterialTheme.typography.headlineMedium) }
+   Box(Modifier.weight(1f)) { DaemonBrand(style=MaterialTheme.typography.headlineMedium) }
    IconButton(onClick={ closeDrawer(); controller.newChat() },modifier=Modifier.testTag("drawer-new-conversation")) {
     Icon(Icons.Default.Add,"New conversation")
    }
@@ -153,7 +151,7 @@ class MainActivity: ComponentActivity() {
    }
   }
   if(searchOpen) {
-   OutlinedTextField(query,{ query=it },label={ Text("Search conversations") },singleLine=true,
+   OutlinedTextField(query,{ query=it },label={ Text("Search conversations") },singleLine=true,colors=daemonFieldColors(),
     modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp).padding(bottom=8.dp).focusRequester(searchFieldFocus).testTag("conversation-search"))
    LaunchedEffect(Unit) { searchFieldFocus.requestFocus(); keyboard?.show() }
   }
@@ -165,12 +163,14 @@ class MainActivity: ComponentActivity() {
   }
   NavigationDrawerItem(label={ Text("Settings") },selected=state.screen=="settings",onClick={ closeDrawer(); controller.navigate("settings") })
  } }) {
- Scaffold(topBar={ Column { Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+ Scaffold(topBar={ Column(Modifier.background(scheme.surface).testTag("daemon-header")) { Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
   IconButton(onClick={ if(state.screen=="chat") scope.launch { drawer.open() } else controller.navigate("chat") }) { Icon(if(state.screen=="chat") Icons.Default.Menu else Icons.AutoMirrored.Filled.ArrowBack,if(state.screen=="chat") "Conversations" else "Back to chat") }
+  DaemonArtwork(LocalDaemonAppearance.current.current, Modifier.size(26.dp).testTag("daemon-header-icon"))
+  Spacer(Modifier.width(8.dp))
   Text(if(state.screen=="chat") state.title else state.screen.replaceFirstChar { it.uppercase() },Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,maxLines=2)
   IconButton(onClick={ dismissSearch(false); controller.newChat() }) { Icon(Icons.Default.Add,"New conversation") }
   IconButton(onClick={ controller.navigate("settings") }) { Icon(Icons.Default.Settings,"Settings") }
- }; if(state.busy) LinearProgressIndicator(Modifier.fillMaxWidth()) } }) { padding -> Column(Modifier.padding(padding).fillMaxSize()) {
+ }; if(state.busy) LinearProgressIndicator(Modifier.fillMaxWidth()) } },containerColor=scheme.background) { padding -> Column(Modifier.padding(padding).fillMaxSize()) {
   if(state.error.isNotEmpty()) Text(state.error,color=MaterialTheme.colorScheme.error,modifier=Modifier.padding(12.dp))
   if(state.notice.isNotEmpty()) Text(state.notice,modifier=Modifier.padding(12.dp),style=MaterialTheme.typography.bodySmall)
   when(state.screen) {
@@ -183,17 +183,17 @@ class MainActivity: ComponentActivity() {
  }
 
  }
- } } }
+ } }
 }
 private fun JsonObject.drawerTitle() = text("title").ifBlank { "Untitled conversation" }
 @Composable private fun Login(controller: AgentController,state: AgentState) {
  var endpoint by remember { mutableStateOf(state.endpoint) }; var username by remember { mutableStateOf("") }; var password by remember { mutableStateOf("") }; var register by remember { mutableStateOf(false) }
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-  Spacer(Modifier.height(40.dp)); AgentBrand(style=MaterialTheme.typography.headlineLarge); Text("Your private conversation workspace")
+  Spacer(Modifier.height(40.dp)); DaemonBrand(style=MaterialTheme.typography.headlineLarge); Text("Your private conversation workspace")
   Field("Server address",endpoint,{ endpoint=it },tag="server"); Field("Username",username,{ username=it },tag="username"); Field("Password",password,{ password=it },true,"password")
   if(state.error.isNotEmpty()) Text(state.error,color=MaterialTheme.colorScheme.error)
   Button(onClick={ controller.login(endpoint,username,password,register); password="" },enabled=!state.busy && endpoint.isNotBlank() && username.isNotBlank() && password.isNotEmpty(),modifier=Modifier.testTag("login")) { Text(if(register) "Create account" else "Sign in") }
-  TextButton(onClick={ register=!register },enabled=!state.busy) { Text(if(register) "Already have an account? Sign in" else "Create an Agent account") }
+  TextButton(onClick={ register=!register },enabled=!state.busy) { Text(if(register) "Already have an account? Sign in" else "Create a Daemon account") }
  }
 }
 @Composable private fun ChatView(controller: AgentController,state: AgentState) {
@@ -205,15 +205,15 @@ private fun JsonObject.drawerTitle() = text("title").ifBlank { "Untitled convers
   val list=androidx.compose.foundation.lazy.rememberLazyListState()
   LaunchedEffect(transcript.size,pending?.id) { if(transcript.isNotEmpty()) list.animateScrollToItem(transcript.size-1+if(pending!=null) 1 else 0) }
   LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("chat-transcript"),state=list,contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-   if(transcript.isEmpty()) item { Column(Modifier.padding(top=48.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) { Text("What’s on your mind?",style=MaterialTheme.typography.headlineMedium); Text("Start a conversation. Your history stays on your Agent server.") } }
-   items(transcript) { message -> Column(Modifier.fillMaxWidth().background(if(message.text("role")=="user") Color(0xff2b332d) else Color.Transparent,MaterialTheme.shapes.medium).padding(12.dp)) { Text(if(message.text("role")=="user") "You" else "Agent",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium); SelectionContainer { Text(message.text("content")) }; if(message.text("run_id").isNotEmpty()) TextButton(onClick={ controller.inspectRun(message.text("run_id")) }) { Text("Inspect run") } } }
+   if(transcript.isEmpty()) item { Column(Modifier.padding(top=48.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) { Text("What’s on your mind?",style=MaterialTheme.typography.headlineMedium); Text("Start a conversation. Your history stays on your Daemon server.") } }
+   items(transcript) { message -> Column(Modifier.fillMaxWidth().background(if(message.text("role")=="user") MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,MaterialTheme.shapes.medium).padding(12.dp)) { Text(if(message.text("role")=="user") "You" else "Daemon",color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.labelMedium); SelectionContainer { Text(message.text("content")) }; if(message.text("run_id").isNotEmpty()) TextButton(onClick={ controller.inspectRun(message.text("run_id")) }) { Text("Inspect run") } } }
    if(pending!=null) item(key="search-${state.activeResearch}-${pending.id}") {
     SearchPermissionCard(pending,!state.researchStopping,{ controller.approveResearch(state.activeResearch,pending,it) },{ controller.endResearch(state.activeResearch) })
    }
   }
-  Column(Modifier.fillMaxWidth().background(Color(0xff181b1a)).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+  Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
    Box { TextButton(onClick={ models=true },enabled=!state.busy) { Text(state.models.firstOrNull { it.text("id")==state.model }?.text("name")?.ifBlank { state.model } ?: "Select model") }; DropdownMenu(expanded=models,onDismissRequest={ models=false }) { state.models.forEach { model -> DropdownMenuItem(text={ Text(model.text("name").ifBlank { model.text("id") }) },onClick={ controller.chooseModel(model.text("id")); models=false }) } } }
-   OutlinedTextField(draft,{ draft=it },placeholder={ Text("Message Agent…") },modifier=Modifier.fillMaxWidth().heightIn(max=180.dp).testTag("composer"),maxLines=5,enabled=!state.busy)
+   OutlinedTextField(draft,{ draft=it },placeholder={ Text("Message Daemon…") },modifier=Modifier.fillMaxWidth().heightIn(max=180.dp).testTag("composer"),maxLines=5,enabled=!state.busy,colors=daemonFieldColors())
    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End) {
     if(state.activeResearch.isNotEmpty() && pending==null) Action("Stop research",!state.researchStopping) { controller.endResearch(state.activeResearch) }
     Button(onClick={
@@ -231,8 +231,8 @@ private fun JsonObject.drawerTitle() = text("title").ifBlank { "Untitled convers
  var menu by remember { mutableStateOf(false) }
  val scheme=MaterialTheme.colorScheme
  Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
-  Text("Agent",color=scheme.primary,style=MaterialTheme.typography.labelMedium)
-  Surface(color=Color(0xff242a26),shape=RoundedCornerShape(8.dp),border=BorderStroke(1.dp,Color(0xff46554a))) {
+  Text("Daemon",color=scheme.primary,style=MaterialTheme.typography.labelMedium)
+  Surface(color=scheme.surfaceContainer,shape=RoundedCornerShape(8.dp),border=BorderStroke(1.dp,scheme.outline)) {
    Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
     Text("Search the public web?",style=MaterialTheme.typography.titleSmall)
     Column {
@@ -262,6 +262,7 @@ private fun JsonObject.drawerTitle() = text("title").ifBlank { "Untitled convers
 }
 @Composable private fun SettingsView(controller: AgentController,state: AgentState,updates: UpdateManager?) {
  LazyColumn(Modifier.fillMaxSize().testTag("settings-scroll"),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(24.dp)) {
+  item { Section("Themes") { ThemePicker() } }
   item { Section("Updates") { UpdatesView(updates) } }
   item { Section("Connection") { Text("Home server",style=MaterialTheme.typography.titleMedium); Text(state.endpoint); Text(state.user?.text("username").orEmpty()); Action("Refresh connection",!state.busy) { controller.refreshSettings() }; Action("Change server",!state.busy) { controller.changeServer() } } }
   item { Section("ChatGPT Connection") { ChatGPTView(controller,state) } }
@@ -269,11 +270,11 @@ private fun JsonObject.drawerTitle() = text("title").ifBlank { "Untitled convers
   item { Section("Permissions") { SearchPermissions(controller,state) } }
   item { Section("Memory") { MemoryView(controller,state) } }
   item { Section("Reset Password") { PasswordView(controller,state) } }
-  item { Section("Sign Out") { var confirm by remember { mutableStateOf(false) }; Text("Sign out on this device. Saved conversations stay on your server."); Action("Sign out",!state.busy) { confirm=true }; if(confirm) AlertDialog(onDismissRequest={ confirm=false },title={ Text("Sign out of Agent?") },confirmButton={ TextButton(onClick={ confirm=false; controller.signOut() }) { Text("Confirm sign out") } },dismissButton={ TextButton(onClick={ confirm=false }) { Text("Cancel") } }) } }
+  item { Section("Sign Out") { var confirm by remember { mutableStateOf(false) }; Text("Sign out on this device. Saved conversations stay on your server."); Action("Sign out",!state.busy) { confirm=true }; if(confirm) AlertDialog(onDismissRequest={ confirm=false },title={ Text("Sign out of Daemon?") },confirmButton={ TextButton(onClick={ confirm=false; controller.signOut() }) { Text("Confirm sign out") } },dismissButton={ TextButton(onClick={ confirm=false }) { Text("Cancel") } }) } }
  }
 }
 @Composable private fun SearchPermissions(controller: AgentController,state: AgentState) {
- Text("Saved public-web search permissions are for Brave Search only. Revoking a permission makes Agent ask again unless another saved permission applies.")
+ Text("Saved public-web search permissions are for Brave Search only. Revoking a permission makes Daemon ask again unless another saved permission applies.")
  val grants=state.searchGrants
  when {
   grants==null -> Text(if(state.busy) "Loading permissions…" else "Search permissions unavailable. Refresh to try again.")
@@ -298,7 +299,7 @@ private fun JsonObject.drawerTitle() = text("title").ifBlank { "Untitled convers
  val working=state.phase in setOf("Checking…","Downloading…","Verifying…")
  Action("Check for updates",!working && state.phase!="Ready to install") { manager.check() }
  if(state.offer==null) Text(state.phase) else {
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { Text("Update available",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium); Text("Agent ${state.offer!!.version}",Modifier.weight(1f),color=MaterialTheme.colorScheme.primary) }
+  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) { Text("Update available",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium); Text("Daemon ${state.offer!!.version}",Modifier.weight(1f),color=MaterialTheme.colorScheme.primary) }
   Disclosure("What’s new"+(state.notes?.let { " · ${it.count { change -> change.visible }} changes" } ?: ""),{ manager.loadNotes() }) {
    if(state.notes==null) { Text(state.notesStatus.ifBlank { "Changelog unavailable" }); if(state.notesStatus!="Loading…") Action("Retry changelog") { manager.loadNotes() } }
    else { val notes=state.notes!!; listOf(false,true).forEach { fixes -> val rows=notes.filter { it.visible && it.fix==fixes }; if(rows.isNotEmpty()) { Text(if(fixes) "Fixes" else "Improvements",color=MaterialTheme.colorScheme.primary); rows.forEach { Text("• ${it.bullet}") } } }; Disclosure("Commit details") { SelectionContainer { Column { Text("${BuildConfig.SOURCE_COMMIT}…${state.offer!!.commit}"); notes.forEach { Text("${it.sha.take(7)} ${it.subject}",style=MaterialTheme.typography.bodySmall) } } } } }
@@ -318,7 +319,7 @@ private fun timeText(seconds: Double?): String = if(seconds==null || seconds<=0)
  deviceAuthorizations(state).forEach { authorization -> Action(authorization.label,!state.busy && state.profiles!=null && state.deviceLogin==null) { controller.startDevice(authorization.mode,authorization.profile) } }
  if(active.isNotEmpty()) Action("Disconnect",!state.busy) { protectedId=active; disconnect=true }
  state.deviceLogin?.let { login -> Text("Enter this code on the OpenAI verification page:"); SelectionContainer { Text(login.text("user_code"),style=MaterialTheme.typography.headlineMedium) }; val context=LocalContext.current; Action("Open verification page") { context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(validatedVerificationUrl(login.text("verification_url"))))) }; Action("Cancel sign-in",!state.busy) { controller.cancelDevice() } }
- if(protectedId!=null) AlertDialog(onDismissRequest={ protectedId=null; password="" },title={ Text(if(disconnect) "Disconnect ChatGPT" else "Switch active account") },text={ Column { Text("Enter your Agent password to confirm."); Field("Agent password",password,{ password=it },true) } },confirmButton={ TextButton(onClick={ controller.changeProfile(protectedId!!,password,disconnect); protectedId=null; password="" },enabled=password.isNotEmpty() && !state.busy) { Text("Confirm") } },dismissButton={ TextButton(onClick={ protectedId=null; password="" }) { Text("Cancel") } })
+ if(protectedId!=null) AlertDialog(onDismissRequest={ protectedId=null; password="" },title={ Text(if(disconnect) "Disconnect ChatGPT" else "Switch active account") },text={ Column { Text("Enter your Daemon password to confirm."); Field("Daemon password",password,{ password=it },true) } },confirmButton={ TextButton(onClick={ controller.changeProfile(protectedId!!,password,disconnect); protectedId=null; password="" },enabled=password.isNotEmpty() && !state.busy) { Text("Confirm") } },dismissButton={ TextButton(onClick={ protectedId=null; password="" }) { Text("Cancel") } })
  if(active.isNotEmpty()) {
   HorizontalDivider()
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -364,13 +365,13 @@ private fun timeText(seconds: Double?): String = if(seconds==null || seconds<=0)
  if(memory==null) Text("Memory unavailable. Refresh settings to retry.")
  var content by remember { mutableStateOf("") }; var category by remember { mutableStateOf("preference") }; var editing by remember { mutableStateOf("") }
  memory?.rows("entries")?.forEach { entry -> Column { Text(entry.text("category"),color=MaterialTheme.colorScheme.primary); SelectionContainer { Text(entry.text("content")) }; Row { Action("Edit",!state.busy) { editing=entry.text("id"); content=entry.text("content"); category=entry.text("category") }; Action("Delete",!state.busy) { controller.deleteMemory(entry) } } } }
- Field("Category",category,{ category=it }); OutlinedTextField(content,{ content=it },label={ Text("Memory to save") },modifier=Modifier.fillMaxWidth(),maxLines=6)
+ Field("Category",category,{ category=it }); OutlinedTextField(content,{ content=it },label={ Text("Memory to save") },modifier=Modifier.fillMaxWidth(),maxLines=6,colors=daemonFieldColors())
  Action(if(editing.isEmpty()) "Save memory" else "Save changes",!state.busy && memory!=null && content.isNotBlank()) { controller.saveMemory(editing,category,content); editing=""; content="" }
  if(editing.isNotEmpty()) Action("Cancel edit") { editing=""; content="" }
 }
 @Composable private fun PasswordView(controller: AgentController,state: AgentState) {
  var current by remember { mutableStateOf("") }; var next by remember { mutableStateOf("") }; var confirm by remember { mutableStateOf("") }
- Text("Change your Agent password, not your ChatGPT password. Other Agent sessions will be signed out.")
+ Text("Change your Daemon password, not your ChatGPT password. Other Daemon sessions will be signed out.")
  Field("Current password",current,{ current=it },true); Field("New password",next,{ next=it },true); Field("Confirm new password",confirm,{ confirm=it },true)
  Action("Update password",!state.busy && current.isNotEmpty() && next.isNotEmpty() && confirm.isNotEmpty()) { controller.password(current,next,confirm); current=""; next=""; confirm="" }
 }

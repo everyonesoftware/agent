@@ -25,7 +25,7 @@ test('the signed-in shell has the web welcome and compact account footer', () =>
   assert.doesNotMatch(footer, /Your account|SidebarVersion/);
   assert.match(shell, /<ContentControl x:Name="UpdatesSection"[^>]*\/>/);
   const settings = fs.readFileSync(new URL('MainWindow.Settings.cs', app), 'utf8');
-  assert.match(settings, /new WindowsUpdatesPanel\("Agent", installedVersion\)/);
+  assert.match(settings, /new WindowsUpdatesPanel\("Daemon", installedVersion\)/);
   assert.doesNotMatch(shell, /x:Name="ChatNav"/);
 });
 

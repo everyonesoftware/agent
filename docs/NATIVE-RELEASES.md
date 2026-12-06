@@ -6,7 +6,7 @@
 
 The top-level non-canceling `services-publish-<repository>` queue serializes publishers and table writers. No second push-triggered refresh workflow is introduced. The existing Services connection-test dispatch workflow is retained.
 
-Native versions use `0.1.<full Git commit count>`; Android `versionCode` is the same count. Containers retain their numeric count identity. Releases are stable `v0.1.N`, titled `Agent 0.1.N`, never a separate Windows prerelease. Every manifest binds its source to the actual release tag's resolved commit. Full Git history and a clean committed source tree are required for publication.
+Native versions use `0.1.<full Git commit count>`; Android `versionCode` is the same count. Containers retain their numeric count identity. New releases are stable `v0.1.N`, titled `Daemon 0.1.N`, never a separate Windows prerelease. Existing Agent release titles and updater filenames are preserved. Every manifest binds its source to the actual release tag's resolved commit. Full Git history and a clean committed source tree are required for publication.
 
 `native-selection.mjs` compares each platform to its last **verified publication**, not the preceding push. Initial missing baselines select all platforms. Invalid source/tag/manifest/feed/bytes abort discovery; they never silently grant a skip or choose a lower candidate. Failed or unpublished changes remain selected on later pushes. Divergent history requires operator review. Manual workflow `component` controls force one platform or all; `auto` uses verified baselines.
 

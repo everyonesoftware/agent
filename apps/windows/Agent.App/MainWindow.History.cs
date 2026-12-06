@@ -269,7 +269,7 @@ public sealed partial class MainWindow
             " · " + HistoryDuration(forecast.Seconds) + " covered" + (forecast.ResetCount > 0 ? " · spans a reset" : "");
         display.Children.Add(new Border { BorderBrush = UsageHistoryPlot.Rule, BorderThickness = new Thickness(0, 1, 0, 0) });
         display.Children.Add(UsageHistoryPlot.Label(hasPlot ? basis + "    ━ Recorded" + (forecast is not null ? "    ╌ Recent average" : "") : basis, 12));
-        string scope = model.Ledger ? "Brave Search · Agent cap, not provider billing" : "ChatGPT · " +
+        string scope = model.Ledger ? "Brave Search · Daemon cap, not provider billing" : "ChatGPT · " +
             (result.Items("windows").FirstOrDefault(w => w.Text("id") == result.Text("window_id"))?.Text("label") ?? "Codex-reported allowance");
         detail.Children.Add(UsageHistoryPlot.Label(scope, 13, UsageHistoryPlot.Ink));
         if (forecast is not null)

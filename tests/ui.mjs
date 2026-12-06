@@ -113,7 +113,9 @@ const server = createServer(async (req, res) => {
   calls.push(call);
   const json = (status, body) => { call.status = status; res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
   if (url.pathname === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(html); return; }
-  if (url.pathname === '/icons/agent.svg') { res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); res.end(await readFile(new URL('../pwa/icons/agent.svg', import.meta.url))); return; }
+  const assetType = { '/daemon-themes.css': 'text/css', '/daemon-appearance.js': 'text/javascript' }[url.pathname]
+    || (/^\/icons\/(?:agent|daemon-[a-z-]+)\.svg$/.test(url.pathname) ? 'image/svg+xml' : null);
+  if (assetType) { res.writeHead(200, { 'Content-Type': assetType }); res.end(await readFile(new URL('../pwa' + url.pathname, import.meta.url))); return; }
   if (url.pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
   if (['/api/auth/login', '/api/auth/register'].includes(url.pathname)) {
     // Drain but never record credentials, even though test values are synthetic.
@@ -374,7 +376,7 @@ try {
     try {
       ok(await visible('#auth-loading'), state + ': neutral loading is visible while session check is pending');
       ok(!(await visible('#auth-gate')) && !(await visible('#chat-app')), state + ': neither login nor conversation flashes before session check completes');
-      ok(await js("document.querySelector('#auth-loading [role=status]').textContent.trim()==='Loading Agent…' && document.querySelector('#auth-loading').getAttribute('aria-busy')==='true' && document.documentElement.scrollWidth===innerWidth"), state + ': accessible loading copy fits the viewport');
+      ok(await js("document.querySelector('#auth-loading [role=status]').textContent.trim()==='Loading Daemon…' && document.querySelector('#auth-loading').getAttribute('aria-busy')==='true' && document.documentElement.scrollWidth===innerWidth"), state + ': accessible loading copy fits the viewport');
       await screenshot('agent-loading-' + state);
     } finally { authCheckGate = null; release(); }
     await until(() => visible(state === 'signed-in' ? '#chat-app' : '#auth-gate'), state + ': session result did not appear');
@@ -386,15 +388,15 @@ try {
   await viewport(1280, 850);
   await cdp('Page.navigate', { url: origin });
   await until(() => visible('#auth-gate'), 'Login missing');
-  ok(await js("document.title==='Agent' && document.querySelector('.auth-header .brand').textContent==='Agent' && document.querySelector('.auth-header .mark').textContent==='' && getComputedStyle(document.querySelector('.auth-header .mark')).backgroundImage.includes('/icons/agent.svg')"), 'Login uses the Agent name and Classic ring mark');
-  ok(await js("!document.body.textContent.includes('EveryoneAgent') && document.querySelector('#account-mode-label').textContent==='New to Agent?'"), 'Login copy uses the new display name');
+  ok(await js("document.title==='Daemon' && document.querySelector('.auth-header .brand').textContent==='Daemon' && document.querySelector('.auth-header .mark').textContent==='' && getComputedStyle(document.querySelector('.auth-header .mark')).backgroundImage.includes('/icons/daemon-fox.svg')"), 'Login uses the Daemon name and default Red fox mark');
+  ok(await js("!document.body.textContent.includes('EveryoneAgent') && document.querySelector('#account-mode-label').textContent==='New to Daemon?'"), 'Login copy uses the new display name');
   ok(await js(`['Your personal conversation space', 'Connect your ChatGPT account after signing in.', 'Agent · Your own space'].every(text => !document.querySelector('#auth-gate').textContent.includes(text))`), 'Login omits supplementary header and footer copy');
   ok(await visible('#toggle-password'), 'Quiet entry has password visibility control');
-  ok(await js("[document.body, document.documentElement].some(e=>getComputedStyle(e).backgroundColor === 'rgb(32, 35, 34)')"), 'Focus charcoal theme applied');
+  ok(await js("getComputedStyle(document.documentElement).backgroundColor === 'rgb(36, 32, 31)'"), 'Red fox palette applied');
   await screenshot('agent-login-desktop');
   await click('#toggle-account-mode');
   ok(await js("document.querySelector('#password-input').autocomplete==='new-password' && !document.querySelector('#password-hint').hidden"), 'Account creation preserves password requirements');
-  ok(await js("document.querySelector('#auth-intro').textContent==='Create your personal Agent account.'"), 'Create-account mode uses Agent branding');
+  ok(await js("document.querySelector('#auth-intro').textContent==='Create your personal Daemon account.'"), 'Create-account mode uses Daemon branding');
   await click('#toggle-account-mode'); await click('#toggle-password');
   ok(await js("document.querySelector('#password-input').type==='text'"), 'Password visibility toggles');
   await click('#toggle-password');
@@ -407,7 +409,7 @@ try {
   await js("document.querySelector('#username-input').value='ui-test';document.querySelector('#password-input').value='synthetic-test-only';document.querySelector('#account-form').requestSubmit()");
   await expectEventually("!document.querySelector('#chat-app').hidden && document.querySelectorAll('#conversation-list button').length>=3", 'Signed-in history missing');
   ok(calls.some(call => call.path === '/api/auth/register'), 'Create-account form uses the existing registration API');
-  ok(await js("document.querySelector('.sidebar .brand').textContent==='Agent' && getComputedStyle(document.querySelector('.sidebar .mark')).backgroundImage.includes('/icons/agent.svg') && document.querySelector('#message-input').placeholder==='Message Agent'"), 'Chat sidebar and composer use the Classic ring branding');
+  ok(await js("document.querySelector('.sidebar .brand').textContent==='Daemon' && getComputedStyle(document.querySelector('.sidebar .mark')).backgroundImage.includes('/icons/daemon-fox.svg') && document.querySelector('#message-input').placeholder==='Message Daemon'"), 'Chat sidebar and composer use Daemon branding');
   const newChatInHeader = `(() => {
     const button = document.querySelector('#new-chat');
     const search = document.querySelector('#conversation-search-toggle');
@@ -493,7 +495,7 @@ try {
   await viewport(1280,850);
   await session('A quieter week');
   await expectEventually("document.querySelector('.message.assistant .message-text')?.textContent==='Leave two evenings open.'", 'Saved chat reload after starting a conversation failed');
-  ok(await js("getComputedStyle(document.querySelector('.message.assistant .sender'),'::before').backgroundImage.includes('/icons/agent.svg') && getComputedStyle(document.querySelector('.message.assistant .sender'),'::before').content==='\"\"'"), 'Assistant messages use the Classic ring without retired e1 text');
+  ok(await js("getComputedStyle(document.querySelector('.message.assistant .sender'),'::before').backgroundImage.includes('/icons/daemon-fox.svg') && getComputedStyle(document.querySelector('.message.assistant .sender'),'::before').content==='\"\"'"), 'Assistant messages use the selected logo without retired e1 text');
   const replyActions = '.message.assistant .sender .inspect-run';
   const copyReply = '.message.assistant .sender .copy-reply';
   ok(await visible(copyReply) && await visible(replyActions) && !(await visible('.message.assistant .message-actions-toggle')), 'Saved replies have direct Copy and Inspect actions instead of a menu');
@@ -648,11 +650,11 @@ try {
       const user=document.querySelector('.message.user'), answer=document.querySelector('.message.assistant');
       const text=user.querySelector('.message-text'), box=text.getBoundingClientRect(), thread=answer.getBoundingClientRect();
       const style=getComputedStyle(text);
-      return style.backgroundColor==='rgb(44, 57, 48)' && style.borderTopLeftRadius==='12px'
+      return style.backgroundColor==='rgb(73, 48, 46)' && style.borderTopLeftRadius==='12px'
         && getComputedStyle(answer).backgroundColor==='rgba(0, 0, 0, 0)'
         && Math.abs(box.right-thread.right)<2 && box.width<thread.width*.9
         && thread.width<=740 && document.documentElement.scrollWidth<=innerWidth;
-    })()`), `Soft green prompts align right while answers stay flat at ${width}px`);
+    })()`), `Red fox prompts align right while answers stay flat at ${width}px`);
     if (width < 700) await click('#sidebar-toggle');
     ok(await js(`(() => {
       const title=document.querySelector('.session-title'), button=title.closest('button');
@@ -779,16 +781,23 @@ try {
   await click('#settings-button');
   ok(await visible('#settings-panel') && await visible('#settings-title') && !(await visible('#messages')) && !(await visible('#chat-form')), 'The named Settings screen replaces the main conversation panel');
   ok(await js("location.hash==='#settings'"), 'Opening Settings updates the browser URL');
+  assert.deepEqual(await js("[...document.querySelectorAll('#daemon-themes label span')].map(node => node.textContent)"), ['Red fox', 'Pine marten', 'Arctic hare', 'Snow leopard', 'Mottled cat', 'Barn owl']);
+  const appearance = await js("Promise.all([...document.querySelectorAll('#daemon-themes img')].map(async image => { await image.decode(); return image.naturalWidth; }))");
+  assert.ok(appearance.length === 6 && appearance.every(width => width > 0), 'Every theme icon decodes in Chromium');
+  await click('#daemon-themes label:has([value="barn-owl"])');
+  ok(await js("document.documentElement.dataset.daemonTheme==='barn-owl' && getComputedStyle(document.querySelector('.sidebar .mark')).backgroundImage.includes('/icons/daemon-barn-owl.svg') && document.querySelector('link[rel=icon]').href.endsWith('/icons/daemon-barn-owl.svg') && getComputedStyle(document.documentElement).backgroundColor==='rgb(41, 39, 30)'"), 'Theme changes palette, app mark and favicon in place');
   await js('history.back()');
   await expectEventually("location.hash==='' && document.querySelector('#settings-panel').hidden", 'Browser Back did not restore chat');
   await js('history.forward()');
   await expectEventually("location.hash==='#settings' && !document.querySelector('#settings-panel').hidden", 'Browser Forward did not restore Settings');
   await cdp('Page.reload');
   await expectEventually("!document.querySelector('#chat-app')?.hidden && document.querySelector('#settings-button')?.getAttribute('aria-pressed')==='true'", 'Settings URL did not survive reload');
+  ok(await js("document.documentElement.dataset.daemonTheme==='barn-owl' && document.querySelector('#daemon-themes input:checked').value==='barn-owl'"), 'Theme restores after reload');
+  await click('#daemon-themes label:has([value="fox"])');
   ok(await visible('#logout-button') && !(await js("!!document.querySelector('#account-menu #logout-button')")), 'Sign out lives only in Settings');
   ok(await js("!!document.querySelector('#settings-panel #account-select') && !!document.querySelector('#settings-panel #connect-chatgpt') && !!document.querySelector('#settings-panel #disconnect-chatgpt')"), 'ChatGPT connection management lives in Settings');
   await expectEventually("document.querySelector('#connection-badge')?.textContent==='Connected'", 'Connected subscription badge missing');
-  ok(await js("document.querySelector('#connection-title').textContent==='ChatGPT connection' && !document.querySelector('.settings-card').textContent.includes('This connection is separate') && !document.querySelector('#connection-note')"), 'Option A keeps one concise connection explanation without repetitive notes');
+  ok(await js("document.querySelector('#connection-title').textContent==='ChatGPT connection' && !document.querySelector('#connection-title').closest('.settings-card').textContent.includes('This connection is separate') && !document.querySelector('#connection-note')"), 'Option A keeps one concise connection explanation without repetitive notes');
   ok(await js("document.querySelector('.connection-heading #check-chatgpt')?.tagName==='BUTTON' && !!document.querySelector('#check-chatgpt #connection-badge') && !!document.querySelector('#check-chatgpt svg') && !document.querySelector('.provider-actions #check-chatgpt')"), 'Refresh is part of the top-right status pill, not a separate action');
   ok(await js("document.querySelector('#check-chatgpt').getAttribute('aria-label').includes('Refresh') && document.querySelector('#check-chatgpt').title.includes('Refresh')"), 'Status pill announces its refresh action');
   ok(await js("document.querySelector('#connection-status').hidden"), 'Ready local connection does not repeat the selected account or Connected badge');
@@ -1078,7 +1087,7 @@ try {
   ok(!(await js("!!document.querySelector('#conversation-list img')")), 'Conversation titles are text, not injected HTML');
   await session('A quieter week');
   await expectEventually("document.querySelector('#messages').textContent.includes('Leave two evenings open.')", 'Saved conversation did not load');
-  ok(await js("document.querySelector('.message.assistant .sender').firstChild.textContent==='Agent' && document.querySelector('.message.user .sender').firstChild.textContent==='You' && !!document.querySelector('.message.user .sender .message-actions-toggle')"), 'Saved messages display Agent and preserve You beside the compact action menu');
+  ok(await js("document.querySelector('.message.assistant .sender').firstChild.textContent==='Daemon' && document.querySelector('.message.user .sender').firstChild.textContent==='You' && !!document.querySelector('.message.user .sender .message-actions-toggle')"), 'Saved messages display Daemon and preserve You beside the compact action menu');
   ok(await js("document.querySelector('#conversation-list [aria-current=\"true\"] .session-title')?.textContent==='A quieter week'"), 'The selected saved conversation keeps its title in the sidebar');
 
   await click('#account-menu-toggle');

@@ -82,10 +82,10 @@ public sealed class WindowsUpdateController : IDisposable
             var result = await Task.Run(async () =>
             {
                 if (!backend.IsInstalled)
-                    return new WindowsUpdateStatus(WindowsUpdatePhase.NotInstalled, "Install Agent using the Windows installer to enable in-app updates. Loose development builds cannot update.");
+                    return new WindowsUpdateStatus(WindowsUpdatePhase.NotInstalled, "Install Daemon using the Windows installer to enable in-app updates. Loose development builds cannot update.");
                 var version = await backend.CheckAsync();
                 return version is not null && version > backend.CurrentVersion
-                    ? new WindowsUpdateStatus(WindowsUpdatePhase.Available, $"Agent {version}", version) { Notes = backend.OfferedNotes }
+                    ? new WindowsUpdateStatus(WindowsUpdatePhase.Available, $"Daemon {version}", version) { Notes = backend.OfferedNotes }
                     : new(WindowsUpdatePhase.Current, "No newer Windows version is available.");
             });
             Set(result);
@@ -125,7 +125,7 @@ public sealed class WindowsUpdateController : IDisposable
             await preserveSession();
             if (!disposed) backend.ApplyAndRestart(version);
         }
-        catch { Set(ready with { Message = "Could not save your session or start the installer. Agent has not requested another restart. Try Restart and install again." }); }
+        catch { Set(ready with { Message = "Could not save your session or start the installer. Daemon has not requested another restart. Try Restart and install again." }); }
         finally { Interlocked.Exchange(ref busy, 0); }
     }
 

@@ -64,7 +64,7 @@ public sealed partial class MainWindow
             }
         }
         events.Children.Add(Text(credits is null || credits.HistoryUnavailable ? "Recorded reset history is unavailable." :
-            credits.History.Count == 0 ? "No reset events recorded by Agent yet." : "Reset events recorded by Agent.", 12));
+            credits.History.Count == 0 ? "No reset events recorded by Daemon yet." : "Reset events recorded by Daemon.", 12));
         UpdateResetAction();
     }
 

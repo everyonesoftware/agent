@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="daemon_fox_background">#513439</color>
+    <color name="daemon_marten_background">#566248</color>
+    <color name="daemon_hare_background">#244849</color>
+    <color name="daemon_snow_leopard_background">#25374d</color>
+    <color name="daemon_mottled_cat_background">#453742</color>
+    <color name="daemon_barn_owl_background">#424d30</color>
+</resources>

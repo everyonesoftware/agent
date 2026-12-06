@@ -40,6 +40,7 @@ dependencies {
  implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
  implementation("androidx.compose.ui:ui"); implementation("androidx.compose.material3:material3")
  implementation("androidx.compose.material:material-icons-extended")
+ implementation("net.everyonesoftware.android:launcher-icons:0.1.10")
  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
  implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
  implementation("com.android.tools.build:apksig:8.13.2")

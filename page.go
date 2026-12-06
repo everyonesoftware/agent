@@ -7,11 +7,13 @@ const homePage = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="app-version" content="{{APP_VERSION}}">
-  <meta name="theme-color" content="#202322">
+  <meta name="theme-color" content="#24201f">
   <link rel="icon" type="image/svg+xml" href="/icons/agent.svg">
-  <title>Agent</title>
+  <link rel="stylesheet" href="/daemon-themes.css">
+  <script src="/daemon-appearance.js"></script>
+  <title>Daemon</title>
   <style>
-    :root { color-scheme: dark; font: 14px/1.6 'Segoe UI', Arial, sans-serif; color: #e1e6e2; background: #202322; --muted: #a0aaa3; --line: #333936; --accent: #b4d6a3; --field: #252a27; }
+    :root { color-scheme: dark; font: 14px/1.6 'Segoe UI', Arial, sans-serif; color: var(--text); background: var(--background); }
     * { box-sizing: border-box; }
     html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
     .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
@@ -23,22 +25,23 @@ const homePage = `<!doctype html>
     button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
     button:disabled { opacity: .5; cursor: wait; }
     a { color: var(--accent); }
-    .brand { display: flex; align-items: center; gap: 9px; color: #e1e6e2; font-size: 15px; font-weight: 600; letter-spacing: -.4px; }
-    .mark { display: block; width: 26px; height: 26px; flex-shrink: 0; background: url('/icons/agent.svg') center / contain no-repeat; }
-    .app { position: relative; display: grid; grid-template-columns: clamp(180px, var(--sidebar-width, 232px), min(480px, 45vw)) minmax(0, 1fr); width: 100%; height: 100vh; height: 100dvh; margin: 0; border: 0; background: #202322; }
-    .sidebar { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 18px; min-height: 0; padding: 16px 14px 12px; border-right: 1px solid var(--line); background: #181b1a; container-type: inline-size; }
+    .brand { display: flex; align-items: center; gap: 9px; color: var(--text); font-size: 15px; font-weight: 600; letter-spacing: -.4px; }
+    .mark { display: block; width: 26px; height: 26px; flex-shrink: 0; background: var(--brand-icon, url('/icons/agent.svg')) center / contain no-repeat; }
+    .app { position: relative; display: grid; grid-template-columns: clamp(180px, var(--sidebar-width, 232px), min(480px, 45vw)) minmax(0, 1fr); width: 100%; height: 100vh; height: 100dvh; margin: 0; border: 0; background: var(--background); }
+    .sidebar { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 18px; min-height: 0; padding: 16px 14px 12px; border-right: 1px solid var(--line); background: var(--surface); container-type: inline-size; }
     .sidebar-resize { position: absolute; top: 0; right: -4px; bottom: 0; width: 8px; z-index: 5; cursor: col-resize; touch-action: none; }
-    .sidebar-resize:hover, .sidebar-resize:focus-visible { background: #b4d6a355; }
+    .sidebar-resize:hover, .sidebar-resize:focus-visible { background: color-mix(in srgb, var(--accent) 33%, transparent); }
     .sidebar .brand { padding-inline: 6px; }
-    .reset, .connect { padding: 9px 12px; color: #e1e6e2; background: var(--field); border: 1px solid var(--line); font-size: 12px; font-weight: 400; }
-    .reset:hover:not(:disabled), .connect:hover:not(:disabled) { background: #2c3930; }
+    .reset, .connect { padding: 9px 12px; color: var(--text); background: var(--field); border: 1px solid var(--line); font-size: 12px; font-weight: 400; }
+    .reset:hover:not(:disabled), .connect:hover:not(:disabled) { background: var(--selection); }
     .sidebar-actions { display: flex; }
     .sidebar-action { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; color: var(--muted); }
     .sidebar-action:hover:not(:disabled), .sidebar-action:focus-visible, .sidebar-action[aria-expanded="true"] { color: var(--accent); background: var(--field); }
     .new-chat { font-size: 22px; line-height: 1; }
     @container (width < 178px) {
       .sidebar > header { margin-inline: -8px; }
-      .sidebar .brand { padding-inline: 0; }
+      .sidebar .brand { padding-inline: 0; gap: 5px; font-size: 13px; }
+      .sidebar .mark { width: 22px; height: 22px; }
     }
     .search-label { display: block; }
     .search-label input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: inherit; font-size: 12px; }
@@ -48,7 +51,7 @@ const homePage = `<!doctype html>
     .session { width: 100%; display: block; padding: 10px; text-align: left; font-size: 12px; overflow-wrap: anywhere; }
     .session:hover { background: var(--field); }
     .session-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-    .session[aria-current="true"] { color: var(--accent); background: #2c3930; }
+    .session[aria-current="true"] { color: var(--accent); background: var(--selection); }
     .session small { display: block; color: var(--muted); font-size: 10px; margin-top: 3px; }
     .history-state { color: var(--muted); font-size: 12px; padding: 6px 9px; }
     .history-state.error { color: #efada5; }
@@ -62,7 +65,7 @@ const homePage = `<!doctype html>
     .avatar { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #2c322e; color: var(--muted); }
     .account-toggle small { display: block; color: var(--muted); font-size: 10px; }
     #current-username { display: block; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
-    .account-menu { position: absolute; z-index: 12; bottom: calc(100% + 8px); left: 0; width: 300px; max-width: calc(100vw - 28px); max-height: calc(100dvh - 100px); overflow-y: auto; padding: 16px; background: #252a27; border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 12px 35px #0005; }
+    .account-menu { position: absolute; z-index: 12; bottom: calc(100% + 8px); left: 0; width: 300px; max-width: calc(100vw - 28px); max-height: calc(100dvh - 100px); overflow-y: auto; padding: 16px; background: var(--field); border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 12px 35px #0005; }
     .account-menu h2 { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
     .account-menu .model-select { width: 100%; max-width: 100%; margin-bottom: 8px; }
     .provider-actions { display: flex; gap: 7px; flex-wrap: wrap; }
@@ -74,14 +77,18 @@ const homePage = `<!doctype html>
     .settings-card { margin-top: 24px; padding: 22px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
     .settings-card h2 { margin: 0 0 6px; font-size: 16px; font-weight: 500; }
     .settings-card label { display: block; margin: 16px 0 6px; font-size: 12px; }
-    .settings-card input { display: block; width: 100%; padding: 10px 12px; color: inherit; background: #202322; border: 1px solid var(--line); border-radius: 5px; }
+    .settings-card input { display: block; width: 100%; padding: 10px 12px; color: inherit; background: var(--background); border: 1px solid var(--line); border-radius: 5px; }
+    .theme-options { min-width: 0; margin: 12px 0 0; padding: 0; border: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 6px 8px; }
+    .theme-options label { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; min-height: 44px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+    .theme-options label:has(:checked) { background: var(--selection); color: var(--accent); border-color: var(--accent); }
+    .theme-options input { flex: 0 0 auto; width: 14px; height: 14px; margin: 0; padding: 0; accent-color: var(--accent); }
     .settings-card .send { margin: 16px 0 0; }
     #memory-card { overflow-wrap: anywhere; }
     #memory-card button, #memory-card select { min-height: 44px; }
     #memory-card .memory-toggle { display: flex; gap: 10px; align-items: center; min-height: 44px; }
     #memory-enabled { width: 18px; height: 18px; margin: 0; flex: 0 0 18px; accent-color: var(--accent); }
-    #memory-content { display: block; width: 100%; max-width: 100%; min-height: 100px; resize: vertical; padding: 10px 12px; border: 1px solid var(--line); border-radius: 5px; background: #202322; color: inherit; font: inherit; }
-    #memory-category { width: 100%; background: #202322; }
+    #memory-content { display: block; width: 100%; max-width: 100%; min-height: 100px; resize: vertical; padding: 10px 12px; border: 1px solid var(--line); border-radius: 5px; background: var(--background); color: inherit; font: inherit; }
+    #memory-category { width: 100%; background: var(--background); }
     #memory-form { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); }
     .memory-entry { padding: 16px 0; border-bottom: 1px solid var(--line); }
     .memory-entry h3 { font-size: 12px; margin: 0 0 8px; }
@@ -121,7 +128,7 @@ const homePage = `<!doctype html>
     .connection-refresh { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 4px 10px; border: 1px solid #45513f; border-radius: 20px; color: var(--accent); }
     .connection-refresh:has(.off) { border-color: var(--line); color: var(--muted); }
     .connection-refresh:has(.warning) { border-color: #5c513b; color: #dfc38e; }
-    .connection-refresh:hover:not(:disabled) { border-color: #5b6a5f; background: #2c3930; }
+    .connection-refresh:hover:not(:disabled) { border-color: var(--accent); background: var(--selection); }
     .connection-refresh svg { width: 13px; height: 13px; flex-shrink: 0; }
     .connection-refresh[aria-busy="true"] svg { animation: connection-refresh 1s linear infinite; }
     @keyframes connection-refresh { to { transform: rotate(360deg); } }
@@ -144,7 +151,7 @@ const homePage = `<!doctype html>
     .connection-help { margin-top: 17px; font-size: 12px; color: var(--muted); }
     .connection-help summary { cursor: pointer; width: fit-content; padding: 4px 0; }
     .connection-help p { margin: 8px 0 0; }
-    .settings-card #account-select { display: block; width: 100%; max-width: 100%; min-height: 40px; margin-bottom: 14px; font-size: 12px; background: #202322; }
+    .settings-card #account-select { display: block; width: 100%; max-width: 100%; min-height: 40px; margin-bottom: 14px; font-size: 12px; background: var(--background); }
     .settings-card .connection-status { margin: 14px 0 3px; color: inherit; font-size: 12px; }
     .connection-detail { margin: 0; color: var(--muted); font-size: 11px; }
     .local-connection-address { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 5px; background: #202322; }
@@ -242,9 +249,9 @@ const homePage = `<!doctype html>
     .message.user { width: fit-content; max-width: 86%; margin-right: 0; margin-left: auto; }
     .sender { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 11px; color: var(--muted); font-weight: 500; text-transform: none; letter-spacing: 0; }
     .message.user .sender { justify-content: flex-end; margin-bottom: 7px; }
-    .message.user .message-text { padding: 12px 17px; color: #e1e8df; background: #2c3930; border: 1px solid #394b3d; border-radius: 12px 12px 3px 12px; }
-    .message.assistant .sender { color: #e1e6e2; font-weight: 600; }
-    .message.assistant .sender::before { content: ''; display: block; width: 21px; height: 21px; flex: none; background: url('/icons/agent.svg') center / contain no-repeat; }
+    .message.user .message-text { padding: 12px 17px; color: var(--text); background: var(--selection); border: 1px solid var(--line); border-radius: 12px 12px 3px 12px; }
+    .message.assistant .sender { color: var(--text); font-weight: 600; }
+    .message.assistant .sender::before { content: ''; display: block; width: 21px; height: 21px; flex: none; background: var(--brand-icon, url('/icons/agent.svg')) center / contain no-repeat; }
     .message-text { font-size: 14px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
     .message.assistant .message-text { white-space: normal; }
     .message-text p { margin: 0 0 15px; white-space: pre-wrap; }
@@ -253,8 +260,8 @@ const homePage = `<!doctype html>
     .message-text ul, .message-text ol { margin: 0 0 17px; padding-left: 21px; }
     .message-text li { margin: 7px 0; padding-left: 3px; white-space: pre-wrap; }
     .message-text strong { color: #eef2ee; font-weight: 600; }
-    .message-text code { font: 12px/1.65 Consolas, monospace; background: #181b1a; padding: 2px 5px; border-radius: 4px; }
-    .message-text pre { max-width: 100%; overflow-x: auto; padding: 14px 16px; margin: 16px 0; border: 1px solid var(--line); border-radius: 6px; background: #181b1a; white-space: pre; overflow-wrap: normal; }
+    .message-text code { font: 12px/1.65 Consolas, monospace; background: var(--surface); padding: 2px 5px; border-radius: 4px; }
+    .message-text pre { max-width: 100%; overflow-x: auto; padding: 14px 16px; margin: 16px 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); white-space: pre; overflow-wrap: normal; }
     .message-text pre code { padding: 0; border-radius: 0; }
     .message-text blockquote { margin: 16px 0; padding: 0 16px; border-left: 2px solid #56645a; color: var(--muted); white-space: pre-wrap; }
     .message-table-scroll { max-width: 100%; overflow-x: auto; margin: 16px 0; border: 1px solid var(--line); border-radius: 6px; }
@@ -305,8 +312,8 @@ const homePage = `<!doctype html>
     .composer-resize:hover, .composer-resize:focus-visible { color: var(--accent); }
     textarea::placeholder { color: var(--muted); }
     .model-select { min-width: 0; max-width: min(70%, 300px); padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--field); color: #c5cec7; font-size: 11px; }
-    .send { margin-left: auto; min-width: 54px; padding: 7px 12px; border-radius: 5px; background: var(--accent); color: #1c281a; font-size: 12px; font-weight: 600; }
-    .send:hover:not(:disabled) { background: #c4e5b5; }
+    .send { margin-left: auto; min-width: 54px; padding: 7px 12px; border-radius: 5px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 600; }
+    .send:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 86%, white); }
     .hint { margin: 7px 0 0; color: var(--muted); font-size: 10px; text-align: center; }
     .chat-layout { display: flex; position: relative; flex: 1; min-height: 0; min-width: 0; }
     .chat-thread { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
@@ -375,7 +382,7 @@ const homePage = `<!doctype html>
       .run-tabs { padding: 0 14px; }
       .run-inspector dl > div { grid-template-columns: 90px minmax(0, 1fr); gap: 10px; font-size: 11px; }
     }
-    .auth-gate { width: 100%; height: 100vh; height: 100dvh; margin: 0; padding: 0; border: 0; border-radius: 0; background: #202322; display: flex; flex-direction: column; overflow-y: auto; }
+    .auth-gate { width: 100%; height: 100vh; height: 100dvh; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--background); display: flex; flex-direction: column; overflow-y: auto; }
     .auth-header { min-height: 90px; padding: 20px 44px; border: 0; }
     .auth-loading-center { flex: 1; display: grid; place-items: center; padding: 24px 24px 100px; }
     .auth-loading-status { display: flex; flex-direction: column; align-items: center; gap: 16px; }
@@ -498,7 +505,7 @@ const homePage = `<!doctype html>
     .history-popup-actions label { display:flex; align-items:center; gap:8px; color:var(--muted); white-space:nowrap; font-size:11px; }
     #usage-history-dialog button, #usage-history-dialog select { min-height:36px; padding:6px 11px; border:1px solid #394139; border-radius:5px; background:transparent; color:inherit; }
     #usage-history-dialog select option { background:var(--field); }
-    #usage-history-dialog button:hover { background:#b4d6a314; }
+    #usage-history-dialog button:hover { background:color-mix(in srgb, var(--accent) 8%, transparent); }
     #usage-history-dialog button:focus-visible, #usage-history-dialog summary:focus-visible, #usage-history-dialog select:focus-visible, #usage-history-chart:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
     #usage-history-window-label { display:block; margin-top:10px; font-size:11px; color:var(--muted); }
     #usage-history-window-label[hidden] { display:none; }
@@ -556,12 +563,12 @@ const homePage = `<!doctype html>
   </style>
 </head>
 <body>
-  <main class="auth-gate" id="auth-loading" aria-label="Loading Agent" aria-busy="true">
-    <header class="auth-header"><div class="brand"><span class="mark" aria-hidden="true"></span>Agent</div></header>
-    <div class="auth-loading-center"><div class="auth-loading-status" role="status"><span class="auth-loading-spinner" aria-hidden="true"></span><p>Loading Agent…</p></div></div>
+  <main class="auth-gate" id="auth-loading" aria-label="Loading Daemon" aria-busy="true">
+    <header class="auth-header"><div class="brand"><span class="mark" aria-hidden="true"></span>Daemon</div></header>
+    <div class="auth-loading-center"><div class="auth-loading-status" role="status"><span class="auth-loading-spinner" aria-hidden="true"></span><p>Loading Daemon…</p></div></div>
   </main>
   <main class="auth-gate" id="auth-gate" hidden>
-    <header class="auth-header"><div class="brand"><span class="mark" aria-hidden="true"></span>Agent</div></header>
+    <header class="auth-header"><div class="brand"><span class="mark" aria-hidden="true"></span>Daemon</div></header>
     <div class="auth-center"><div class="auth-content">
     <h1 id="auth-title">Welcome back.</h1>
     <p id="auth-intro">Sign in to pick up the conversation.</p>
@@ -574,7 +581,7 @@ const homePage = `<!doctype html>
       <p class="auth-error" id="auth-error" role="alert"></p>
       <button id="account-submit" type="submit">Sign in</button>
     </form>
-    <p class="auth-switch"><span id="account-mode-label">New to Agent?</span> <button type="button" id="toggle-account-mode">Create an account</button></p>
+    <p class="auth-switch"><span id="account-mode-label">New to Daemon?</span> <button type="button" id="toggle-account-mode">Create an account</button></p>
     </div></div>
 
   </main>
@@ -583,7 +590,7 @@ const homePage = `<!doctype html>
     <aside class="sidebar" id="session-sidebar" aria-label="Session navigation">
       <div class="sidebar-resize" id="sidebar-resize" role="separator" tabindex="0" aria-label="Resize sidebar" aria-orientation="vertical" aria-controls="session-sidebar" aria-valuemin="180" aria-valuemax="480" aria-valuenow="232"></div>
       <header>
-        <div class="brand"><span class="mark" aria-hidden="true"></span>Agent</div>
+        <div class="brand"><span class="mark" aria-hidden="true"></span>Daemon</div>
         <div class="sidebar-actions">
           <button class="sidebar-action new-chat" id="new-chat" type="button" aria-label="New conversation" title="New conversation">+</button>
           <button class="sidebar-action" id="conversation-search-toggle" type="button" aria-label="Search conversations" title="Search conversations" aria-controls="conversation-search-field" aria-expanded="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4.5 4.5"/></svg></button>
@@ -605,7 +612,11 @@ const homePage = `<!doctype html>
     <section class="settings-panel" id="settings-panel" aria-labelledby="settings-title" hidden>
       <div class="settings-content">
         <button class="reset" id="back-to-chat" type="button">← Back to conversation</button>
-        <p>Manage your connections, account, and security.</p>
+        <p>Manage appearance, connections, account, and security.</p>
+        <section class="settings-card" aria-labelledby="appearance-title">
+          <h2 id="appearance-title">Appearance</h2>
+          <fieldset id="daemon-themes" class="theme-options"><legend class="visually-hidden">Theme</legend></fieldset>
+        </section>
         <section class="settings-card" aria-labelledby="current-version">
           <h2 id="current-version">Current version: {{APP_VERSION}}</h2>
         </section>
@@ -773,7 +784,7 @@ const homePage = `<!doctype html>
       </section>
       <form class="composer" id="chat-form" autocomplete="off">
         <label class="visually-hidden" for="message-input">Message</label>
-        <textarea id="message-input" name="message" rows="1" maxlength="8192" placeholder="Message Agent" required></textarea>
+        <textarea id="message-input" name="message" rows="1" maxlength="8192" placeholder="Message Daemon" required></textarea>
         <button class="composer-resize" id="composer-resize" type="button" aria-label="Resize message box" title="Drag upward to expand; use Up and Down arrow keys" aria-controls="message-input"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M7.5 3.5l5 5M11.5 3.5l1 1"/></svg></button>
         <label class="visually-hidden" for="model-select">Model</label>
         <select class="model-select" id="model-select" disabled><option value="">Loading models…</option></select>
@@ -3060,8 +3071,8 @@ const homePage = `<!doctype html>
         if (authBusy) return;
         registering = !registering;
         document.getElementById('auth-title').textContent = registering ? 'Make yourself at home.' : 'Welcome back.';
-        document.getElementById('auth-intro').textContent = registering ? 'Create your personal Agent account.' : 'Sign in to pick up the conversation.';
-        document.getElementById('account-mode-label').textContent = registering ? 'Already have an account?' : 'New to Agent?';
+        document.getElementById('auth-intro').textContent = registering ? 'Create your personal Daemon account.' : 'Sign in to pick up the conversation.';
+        document.getElementById('account-mode-label').textContent = registering ? 'Already have an account?' : 'New to Daemon?';
         document.getElementById('password-hint').hidden = !registering;
         accountSubmit.textContent = registering ? 'Create account' : 'Sign in';
         accountModeButton.textContent = registering ? 'Sign in' : 'Create an account';
@@ -3487,7 +3498,7 @@ const homePage = `<!doctype html>
         bubble.className = 'message ' + role;
         const sender = document.createElement('div');
         sender.className = 'sender';
-        sender.textContent = role === 'user' ? 'You' : 'Agent';
+        sender.textContent = role === 'user' ? 'You' : 'Daemon';
         const text = document.createElement('div');
         text.className = 'message-text';
         if (role === 'assistant') renderMessageText(text, content);

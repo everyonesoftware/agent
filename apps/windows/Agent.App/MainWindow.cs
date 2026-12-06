@@ -6,8 +6,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.UI;
 namespace Agent.App;
 
 public sealed partial class MainWindow:Window
@@ -25,25 +23,23 @@ public sealed partial class MainWindow:Window
     private JsonNode? usage,researchSettings,device;
     private ContentDialog? currentDialog;
     private readonly WindowsUpdateController updates;
-    private static readonly SolidColorBrush Sage=new(Color.FromArgb(255,180,214,163));
     private T C<T>(string name) where T:class => (T)(settingsControls.TryGetValue(name, out var control) ? control : root.FindName(name));
     private static TextBlock Text(string value,double size=14)=>new(){Text=value,FontSize=size,TextWrapping=TextWrapping.Wrap,IsTextSelectionEnabled=true};
-    private AgentClient Need()=>client??throw new AgentException("Sign in to your Agent server first.");
+    private AgentClient Need()=>client??throw new AgentException("Sign in to your Daemon server first.");
     private bool IsCurrentSession(AgentClient captured,long epoch)=>!closed&&client==captured&&epoch==accountEpoch;
     public MainWindow()
     {
         using var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Agent.App.Shell.xaml")!;using var reader=new StreamReader(stream);
         string markup = reader.ReadToEnd();
-        root=(Grid)XamlReader.Load(markup);Content=root;Title="Agent";
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory,"Assets","Agent.ico"));
-        var brandImage=new BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"Assets","Agent.png")));
-        foreach(string name in new[]{"AppIcon","SignInIcon"})C<Image>(name).Source=brandImage;
+        palette = new DaemonPalette(Application.Current.Resources);
+        selectedTheme = palette.Themes.Single(theme => theme.Id == appearance.Read());
+        palette.Apply(selectedTheme, highContrast: false);
+        root=(Grid)XamlReader.Load(markup);Content=root;Title="Daemon";
         ExtendsContentIntoTitleBar=true;SetTitleBar(C<Border>("TitleBar"));AppWindow.Resize(new Windows.Graphics.SizeInt32(1240,850));
-        AppWindow.TitleBar.ButtonBackgroundColor=Color.FromArgb(255,24,27,26);AppWindow.TitleBar.ButtonForegroundColor=Color.FromArgb(255,225,230,226);
-        AppWindow.TitleBar.ButtonInactiveBackgroundColor=Color.FromArgb(255,24,27,26);AppWindow.TitleBar.ButtonInactiveForegroundColor=Color.FromArgb(255,163,174,166);
         string? informationalVersion=Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         updates=new(new WindowsUpdateBackend(informationalVersion ?? ""),PreserveSessionAsync);
         updatesPanel = BuildSettingsCards(markup, informationalVersion?.Split('+')[0] ?? "Unknown");
+        WireAppearance();
         RenderUpdates(updates.Status);
         updates.Changed+=status=>DispatcherQueue.TryEnqueue(()=>RenderUpdates(status));
 
@@ -73,7 +69,7 @@ public sealed partial class MainWindow:Window
         Hook("RefreshPermissions",()=>RefreshPermissionsAsync());
         C<ToggleSwitch>("MemoryEnabled").Toggled+=async(_,_)=>{if(!rendering&&!busy)await GuardAsync(async()=>{accountView.Require(SettingsSection.Memory);await Need().PutAsync("/api/memory-settings",new{enabled=C<ToggleSwitch>("MemoryEnabled").IsOn},accountLifetime.Token);await RefreshMemoryAsync();});};
         Hook("AddMemory",()=>EditMemoryAsync(null));Hook("ExportMemory",ExportMemoryAsync);Hook("ResetPassword",ResetPasswordAsync);
-        Hook("SignOut",SignOutAsync);Hook("ChangeServer",ChangeServerAsync);Hook("TestConnection",async()=>{await Need().GetAsync("/api/auth/me",accountLifetime.Token);Notify("Connected to your Agent server.",false);});
+        Hook("SignOut",SignOutAsync);Hook("ChangeServer",ChangeServerAsync);Hook("TestConnection",async()=>{await Need().GetAsync("/api/auth/me",accountLifetime.Token);Notify("Connected to your Daemon server.",false);});
         Closed+=(_,_)=>{closed=true;dismissUsageHistory?.Invoke();accountLifetime.Cancel();request?.Cancel();client?.Dispose();updates.Dispose();};
         root.Loaded+=async(_,_)=>await GuardAsync(RestoreAsync);
     }
@@ -197,7 +193,7 @@ public sealed partial class MainWindow:Window
         {
             var message=chat.Messages[i];bool isUser=message.Role=="user";
             var stack=new StackPanel{Spacing=8,HorizontalAlignment=isUser?HorizontalAlignment.Right:HorizontalAlignment.Stretch};
-            var sender=new TextBlock{Text=isUser?"You":"Agent",FontSize=11,Foreground=isUser?Muted:null,HorizontalAlignment=stack.HorizontalAlignment};
+            var sender=new TextBlock{Text=isUser?"You":"Daemon",FontSize=11,Foreground=isUser?Muted:null,HorizontalAlignment=stack.HorizontalAlignment};
             if(!isUser)sender.ClearValue(TextBlock.ForegroundProperty);
             stack.Children.Add(sender);
             var body=Text(message.Content);body.LineHeight=24;

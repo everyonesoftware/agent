@@ -40,7 +40,7 @@ class UpdateInstaller(private val context: Context) {
  fun installIntent(file: File, offer: UpdateOffer): Intent {
   verify(file,offer)
   val uri=FileProvider.getUriForFile(context,"${context.packageName}.updates",file)
-  return Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").apply { clipData=ClipData.newRawUri("Agent update",uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK) }
+  return Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").apply { clipData=ClipData.newRawUri("Daemon update",uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK) }
  }
  fun canInstall()=context.packageManager.canRequestPackageInstalls()
  fun permissionIntent()=Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:${context.packageName}"))

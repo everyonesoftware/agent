@@ -8,14 +8,18 @@ import (
 	"testing"
 )
 
-func TestClassicRingArtwork(t *testing.T) {
+func TestDefaultFoxArtwork(t *testing.T) {
 	svg, err := pwaAssets.ReadFile("pwa/icons/agent.svg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, geometry := range []string{`viewBox="0 0 64 64"`, `rx="15"`, `fill="#b4d6a3"`, `translate(5 5) scale(.84375)`, `cx="32" cy="32" r="19"`, `stroke="#18211a" stroke-width="4"`, `fill="none"`} {
+	fox, err := pwaAssets.ReadFile("pwa/icons/daemon-fox.svg")
+	if err != nil || !bytes.Equal(svg, fox) {
+		t.Fatalf("compatibility favicon must contain the default fox: %v", err)
+	}
+	for _, geometry := range []string{`viewBox="0 0 128 128"`, `rx="19"`, `fill="#513439"`, `fill="#e87956"`, `fill="#f8d7b2"`} {
 		if !strings.Contains(string(svg), geometry) {
-			t.Errorf("approved Classic ring geometry missing %s", geometry)
+			t.Errorf("approved Red fox geometry missing %s", geometry)
 		}
 	}
 	for _, path := range []string{"apps/android/app/src/main/res/drawable-nodpi/agent_icon.png", "apps/windows/Agent.App/Assets/Agent.png"} {
@@ -28,15 +32,14 @@ func TestClassicRingArtwork(t *testing.T) {
 			t.Fatal(err)
 		}
 		size := img.Bounds().Dx()
-		// Center is empty sage; the ring crosses 25% of the width, not the center.
+		// Check the fox face, the burgundy tile and its charcoal surround.
 		for _, pixel := range []struct {
 			x, y int
 			rgb  [3]uint32
 		}{
-			{size / 2, size / 2, [3]uint32{0xb4, 0xd6, 0xa3}},
-			{size / 4, size / 2, [3]uint32{0x18, 0x21, 0x1a}},
-			{size / 2, size / 10, [3]uint32{0xb4, 0xd6, 0xa3}},
-			{0, 0, [3]uint32{0x18, 0x1b, 0x1a}},
+			{size / 2, size / 2, [3]uint32{0xe8, 0x79, 0x56}},
+			{size / 2, size / 10, [3]uint32{0x51, 0x34, 0x39}},
+			{0, 0, [3]uint32{0x1b, 0x17, 0x18}},
 		} {
 			r, g, b, _ := img.At(pixel.x, pixel.y).RGBA()
 			if got := [3]uint32{r >> 8, g >> 8, b >> 8}; got != pixel.rgb {

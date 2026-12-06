@@ -1,4 +1,4 @@
-# Agent native clients — implementation contract
+# Daemon native clients — implementation contract
 
 ## Scope and design
 
@@ -6,11 +6,11 @@ Native Android (Kotlin/Compose) and native Windows (WinUI 3/C#) clients connect 
 
 Approved visual reference: [`design/agent-native-approved.html`](design/agent-native-approved.html), preserved from `/opt/data/cache/scratch/agent-native-study/index.html`. It is a self-contained design study, not shipped client code. Charcoal `#202322`, sidebar `#181b1a`, field `#252a27`, borders `#333936`, text `#e1e6e2`, sage `#b4d6a3`. Native title bar follows Music. Android uses a conversation drawer and reachable composer, not desktop navigation squeezed onto a phone.
 
-The approved production icon supersedes the study's original mark: **Classic ring**, a charcoal circle inside a sage rounded square. `scripts/generate-branding.mjs` owns the exact SVG/raster geometry and regenerates the web icon, Android launcher/in-app, and Windows PNG/ICO artwork together. Run it with `--check` to verify all generated outputs; do not introduce per-platform text marks or alternate logo proportions.
+The production icon is the approved **Red fox** animal head. Appearance also offers Pine marten, Arctic hare, Snow leopard, Mottled cat, and Barn owl; the choice is local to each installation or browser. `scripts/branding/` owns the canonical palette and SVGs. Run `npm ci --prefix scripts/branding --ignore-scripts` and `node scripts/generate-branding.mjs` to regenerate the web assets, Android adaptive/legacy launchers and in-app art, and Windows PNG/ICO assets together. Run the same generator with `--check` to verify the committed outputs. Keep application IDs, session storage and update discovery unchanged.
 
 Windows taskbar branding is separate from the custom title-bar image. Bind the running HWND's taskbar icon to an immutable content-addressed ICO while retaining Velopack's existing application identity and stable launcher. Clear window-owned Shell properties before close. Native acceptance must inspect those Shell properties, actual native icon pixels, and the visible Explorer taskbar; a correct title-bar screenshot alone is not taskbar evidence. Do not clear global icon caches, restart Explorer, or alter user pins as a branding repair.
 
-Settings order: Updates, Connection, ChatGPT Connection, Web Research, Permissions, Memory, Reset Password, Sign Out. ChatGPT Connection follows CURRENT `page.go` markup and `refreshConnectionData`/`renderUsage`: status-refresh pill, accessible active-account selector, Add account / Disconnect, Allowance freshness and refresh, compact remaining/window/reset rows, View usage history, collapsed About allowance. Omit the mockup's original avatar and Default model control. Native accessibility/font scaling must retain readable text and touch targets.
+Settings order: Appearance, Updates, Connection, ChatGPT Connection, Web Research, Permissions, Memory, Reset Password, Sign Out. ChatGPT Connection follows CURRENT `page.go` markup and `refreshConnectionData`/`renderUsage`: status-refresh pill, accessible active-account selector, Add account / Disconnect, Allowance freshness and refresh, compact remaining/window/reset rows, View usage history, collapsed About allowance. Omit the mockup's original avatar and Default model control. Native accessibility/font scaling must retain readable text and touch targets.
 
 ## Server protocol — authoritative existing Go implementation
 

@@ -1,4 +1,4 @@
-# Agent development
+# Daemon development
 
 ## Product and layout
 
@@ -38,6 +38,6 @@ The production workflow `.github/workflows/publish-image.yml` is the complete va
 
 Use one main push workflow, one build job per platform, selective rebuilds from verified publication baselines, and one serialized native-release/download-table publication job. Native versions are `0.1.<full Git commit count>`; retain the server container's existing numeric version identity. Retain unchanged platform outputs at their original release URLs, versions and source revisions. Never overwrite published binaries or label an unchanged installer as a newly built version.
 
-Use a single stable `Agent 0.1.N` GitHub release containing Android APK and Windows installer/feed/package as applicable. README and release description share a verified Current downloads inventory. Android is signed with its dedicated Agent identity; Windows uses the existing unsigned distribution policy. Release verification requires exact-source manifest checks and downloaded-byte readback, not filenames or a successful upload alone. Monitor all exact-pushed-SHA GitHub Actions to completion, and report each platform's build/publication outcome with the exact release URL.
+Use a single stable `Daemon 0.1.N` GitHub release containing Android APK and Windows installer/feed/package as applicable. README and release description share a verified Current downloads inventory. Android is signed with its existing dedicated identity; Windows uses the existing unsigned distribution policy. Release verification requires exact-source manifest checks and downloaded-byte readback, not filenames or a successful upload alone. Monitor all exact-pushed-SHA GitHub Actions to completion, and report each platform's build/publication outcome with the exact release URL.
 
 Keep signing recovery files and secrets outside the checkout. Never print credentials, read personal account storage, or commit keystores. Updaters are separate from app-auth transport and require explicit Download then Install/Restart and install; never downgrade or auto-apply at startup.

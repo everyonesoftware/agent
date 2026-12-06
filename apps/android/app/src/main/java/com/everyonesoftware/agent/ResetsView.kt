@@ -59,14 +59,14 @@ import java.time.Instant
  if (credits == null) {
   Text("Reset balance unavailable", style = type.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
  } else {
-  Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small, border = BorderStroke(1.dp, Color(0xff48564a)), color = Color(0xff202722)) {
+  Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small, border = BorderStroke(1.dp, scheme.outline), color = scheme.surface) {
    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
     FlowRow(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
      horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
      Text(credits.count.toString(), color = scheme.primary, style = type.titleLarge)
      Text(if (credits.count == 1L) "reset available" else "resets available", style = type.bodyMedium)
     }
-    if (credits.expirations.isNotEmpty()) HorizontalDivider(color = Color(0xff3b473d))
+    if (credits.expirations.isNotEmpty()) HorizontalDivider(color = scheme.outlineVariant)
     credits.expirations.forEach { row ->
      FlowRow(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { }, horizontalArrangement = Arrangement.SpaceBetween) {
       val label = when {
@@ -94,7 +94,7 @@ import java.time.Instant
  }
  if (expanded) {
   if (credits == null || credits.historyUnavailable) Text("Reset history unavailable.", style = type.bodySmall)
-  else if (credits.history.isEmpty()) Text("No reset events recorded by Agent.", style = type.bodySmall)
+  else if (credits.history.isEmpty()) Text("No reset events recorded by Daemon.", style = type.bodySmall)
   credits?.history?.forEach { event ->
    val used = event.kind == "used"
    HorizontalDivider()
@@ -103,7 +103,7 @@ import java.time.Instant
      Text(if (used) "1 reset used" else "1 reset expired", style = type.bodyMedium)
      Text(resetTime(event.at), style = type.bodySmall, color = scheme.onSurfaceVariant)
     }
-    val tone = if (used) scheme.primary else Color(0xffe3c59a)
+    val tone = if (used) scheme.primary else scheme.onSurfaceVariant
     Surface(shape = MaterialTheme.shapes.extraLarge, border = BorderStroke(1.dp, tone.copy(alpha = 0.38f)), color = Color.Transparent) {
      Text(if (used) "Used" else "Expired", Modifier.padding(horizontal = 8.dp, vertical = 3.dp).clearAndSetSemantics { },
       style = type.labelSmall, color = tone)

@@ -1,8 +1,27 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
  <uses-permission android:name="android.permission.INTERNET" />
  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
- <application android:label="Agent" android:icon="@drawable/agent_icon" android:roundIcon="@drawable/agent_icon" android:allowBackup="false" android:supportsRtl="true" android:networkSecurityConfig="@xml/network_security" android:theme="@android:style/Theme.Material.NoActionBar">
-  <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+ <application android:label="Daemon" android:icon="@mipmap/daemon_fox" android:roundIcon="@mipmap/daemon_fox" android:allowBackup="false" android:supportsRtl="true" android:networkSecurityConfig="@xml/network_security" android:theme="@android:style/Theme.Material.NoActionBar">
+  <activity android:name=".MainActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:taskAffinity="${applicationId}.workspace" />
+  <activity android:name=".LauncherActivity" android:exported="false" android:excludeFromRecents="true" android:noHistory="true" android:theme="@android:style/Theme.NoDisplay" />
+  <activity-alias android:name=".FoxLauncher" android:targetActivity=".LauncherActivity" android:exported="true" android:enabled="true" android:icon="@mipmap/daemon_fox">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity-alias>
+  <activity-alias android:name=".MartenLauncher" android:targetActivity=".LauncherActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/daemon_marten">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity-alias>
+  <activity-alias android:name=".HareLauncher" android:targetActivity=".LauncherActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/daemon_hare">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity-alias>
+  <activity-alias android:name=".SnowLeopardLauncher" android:targetActivity=".LauncherActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/daemon_snow_leopard">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity-alias>
+  <activity-alias android:name=".MottledCatLauncher" android:targetActivity=".LauncherActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/daemon_mottled_cat">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity-alias>
+  <activity-alias android:name=".BarnOwlLauncher" android:targetActivity=".LauncherActivity" android:exported="true" android:enabled="false" android:icon="@mipmap/daemon_barn_owl">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+  </activity-alias>
   <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths"/></provider>
  </application>
 </manifest>

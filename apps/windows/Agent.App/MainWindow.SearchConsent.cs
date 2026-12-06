@@ -138,7 +138,7 @@ public sealed partial class MainWindow
         catch
         {
             if (OwnsSearchTurn(turn) && !turn.Finishing && turn.Prompt == prompt)
-                turn.Feedback = "Permission was not confirmed. Agent won’t send the approval again. You can cancel the response.";
+                turn.Feedback = "Permission was not confirmed. Daemon won’t send the approval again. You can cancel the response.";
         }
         finally
         {

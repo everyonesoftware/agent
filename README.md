@@ -1,4 +1,4 @@
-# Agent
+# Daemon
 
 <!-- current-downloads:start -->
 ## Current downloads
@@ -16,7 +16,9 @@ Unchanged platforms are not rebuilt, copied, or relabeled for newer project rele
 
 [Native release and download verification](docs/NATIVE-RELEASES.md) explains selective builds, platform signing, and read-only table previews.
 
-A private, self-hosted chatbot for a small household. Each person creates a local Agent account, connects their own ChatGPT account, and gets separate saved conversations. User accounts, sessions, and conversation histories are stored in a local SQLite database; no hosted identity or database service is used.
+A private, self-hosted chatbot for a small household, formerly Agent. Each person creates a local Daemon account, connects their own ChatGPT account, and gets separate saved conversations. User accounts, sessions, and conversation histories are stored in a local SQLite database; no hosted identity or database service is used.
+
+Red fox is the default look. **Settings → Appearance** (**Themes** on Android) also offers Pine marten, Arctic hare, Snow leopard, Mottled cat, and Barn owl. The app stores the choice on the device or browser, separate from account data. Existing installations keep the same package identifiers, update feeds, and container address.
 
 ## Run locally
 
@@ -40,7 +42,7 @@ Create an Agent account using a username and password of at least 12 characters.
 
 An OpenAI-compatible API key or local model remains available as a fallback. `LLM_BASE_URL` defaults to the OpenAI API base URL, `LLM_MODEL` selects the fallback model, and `LLM_API_KEY` is sent as a bearer key when set. For a local model, set `LLM_BASE_URL` to that provider's OpenAI-compatible API base and leave `LLM_API_KEY` blank if it does not require one. API-key requests use separate API billing. The application sends chat requests through the server; the key is not sent to the browser. `.env` is excluded from Git and the Docker build context.
 
-To pin a specific commit-count container release, set `APP_VERSION` before starting Compose; for example, `$env:APP_VERSION = "3"`. The unified GitHub Actions workflow retains all Go and hosted-browser gates on every push to `main` and version tag. Each platform is built only if its inputs changed since its last verified publication (or a manual force selects it). Containers keep the numeric full-history commit count in `ghcr.io/everyonesoftware/agent:<commit-count>`, `/version`, and OCI labels, plus `latest`, branch/tag, and short-SHA tags when built. Native packages use `0.1.<commit-count>` and share one stable `v0.1.N` release titled `Agent 0.1.N`; unchanged platforms keep their original versions and URLs.
+To pin a specific commit-count container release, set `APP_VERSION` before starting Compose; for example, `$env:APP_VERSION = "3"`. The unified GitHub Actions workflow retains all Go and hosted-browser gates on every push to `main` and version tag. Each platform is built only if its inputs changed since its last verified publication (or a manual force selects it). Containers keep the numeric full-history commit count in `ghcr.io/everyonesoftware/agent:<commit-count>`, `/version`, and OCI labels, plus `latest`, branch/tag, and short-SHA tags when built. Native packages use `0.1.<commit-count>` and share one stable `v0.1.N` release titled `Daemon 0.1.N`; unchanged platforms keep their original versions and URLs.
 
 Open http://127.0.0.1:8080. The container is published only on the host loopback interface. To reach it from other devices, configure Tailscale Serve on the host to proxy to `http://127.0.0.1:8080`; do not change the Compose binding to `0.0.0.0` or forward the port from your router. Device-code authentication needs no callback port or `SIWC_REDIRECT_URI` setting.
 
@@ -48,11 +50,11 @@ Stop with `docker compose down`.
 
 Compose probes the public `/healthz` endpoint using `/agent healthz` every 30 seconds. The image also retains `/everyoneagent` as a compatibility alias for existing health checks. The command uses the container's `PORT` (default `8080`), requests the loopback endpoint with a three-second timeout, and exits successfully only for HTTP 200 without following redirects. It does not initialize storage or contact a model provider. This is a web-server liveness check, not a database or ChatGPT readiness check. Docker marks the container unhealthy after three consecutive failures; the restart policy does not restart a container solely because it is unhealthy.
 
-## Agent in the browser
+## Daemon in the browser
 
-Agent is a single-page application (SPA): chat and Settings switch views without
+Daemon is a single-page application (SPA): chat and Settings switch views without
 loading another document, and Settings participates in browser Back/Forward
-navigation. The web client needs a connection to the Agent server and no longer
+navigation. The web client needs a connection to the Daemon server and no longer
 offers PWA installation or an offline page.
 
 **Settings → Current version** shows the build that served the open page. It

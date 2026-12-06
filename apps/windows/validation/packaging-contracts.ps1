@@ -31,7 +31,7 @@ if ($viewport.LocalName -cne 'Grid' -or $viewport.HasAttribute('MaxWidth') -or
 $column = $viewport.SelectSingleNode('./*[@x:Name="SettingsColumn"]', $namespaces)
 if ($column.GetAttribute('MaxWidth') -cne '648') { throw 'Settings lost its page-owned width cap' }
 $hosts = @($column.SelectNodes('./*/*[@x:Name and not(@x:Name="ChangelogStaging")]', $namespaces))
-$expected = @('UpdatesSection','ConnectionSection','ChatGPTSection','ResearchSection','PermissionsSection','MemorySection','PasswordSection','SignOutSection')
+$expected = @('AppearanceSection','UpdatesSection','ConnectionSection','ChatGPTSection','ResearchSection','PermissionsSection','MemorySection','PasswordSection','SignOutSection')
 if (($hosts | ForEach-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') }) -join ',' -cne ($expected -join ',')) {
     throw 'Shared Settings card hosts missing or out of order'
 }
@@ -39,8 +39,8 @@ foreach ($hostNode in $hosts) {
     if ($hostNode.LocalName -cne 'ContentControl' -or $hostNode.GetAttribute('IsTabStop') -cne 'False' -or
         $hostNode.GetAttribute('HorizontalContentAlignment') -cne 'Stretch') { throw 'Settings card host must stretch without adding a tab stop' }
 }
-if ($hosts[0].SelectNodes('./*').Count -ne 0) { throw 'Shared update panel must not be wrapped in another card' }
-foreach ($hostNode in ($hosts | Select-Object -Skip 1)) {
+if ($hosts[1].SelectNodes('./*').Count -ne 0) { throw 'Shared update panel must not be wrapped in another card' }
+foreach ($hostNode in ($hosts | Where-Object { $_.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml') -cne 'UpdatesSection' })) {
     $slots = $hostNode.SelectSingleNode('./*')
     $children = $slots.SelectNodes('./*')
     if ($slots.LocalName -cne 'StackPanel' -or $children.Count -ne 2 -or $children[1].LocalName -cne 'StackPanel') {
@@ -51,7 +51,7 @@ Write-Output 'PASS shared Settings hosts, section order, width and slots'
 $tokens = $null; $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'scripts/windows-build.ps1'),[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw ($errors -join "`n") }
-foreach ($name in @('Assert-Package','Assert-Feed','Artifact','Assert-TaskbarIcon')) {
+foreach ($name in @('Assert-Package','Assert-Feed','Artifact','Assert-TaskbarIcon','Assert-DaemonArtwork')) {
     $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name },$true)
     if (-not $definition) { throw "Missing production validator: $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
@@ -74,6 +74,17 @@ try {
     Copy-Item -LiteralPath $originalIcon -Destination $uniqueIcon
     Assert-TaskbarIcon $taskbarPublish
     Write-Output 'PASS exact content-addressed taskbar icon bytes'
+    $sourceAssets = Join-Path $root 'apps/windows/Agent.App/Assets'
+    Copy-Item -LiteralPath (Join-Path $sourceAssets 'Agent.png') -Destination $taskbarAssets
+    Copy-Item -LiteralPath (Join-Path $sourceAssets 'Daemon') -Destination $taskbarAssets -Recurse
+    Assert-DaemonArtwork $taskbarPublish $sourceAssets -StageAliases
+    Assert-DaemonArtwork $taskbarPublish $sourceAssets
+    Write-Output 'PASS six Daemon themes and exact deployed artwork/alias bytes'
+    $marten = @(Get-ChildItem -LiteralPath (Join-Path $taskbarAssets 'Daemon') -Filter 'marten-*.ico')[0]
+    Copy-Item -LiteralPath (Join-Path $taskbarAssets 'Daemon/hare.ico') -Destination $marten.FullName -Force
+    Must-Reject { Assert-DaemonArtwork $taskbarPublish $sourceAssets } 'swapped theme taskbar icon bytes'
+    Remove-Item -LiteralPath (Join-Path $taskbarAssets 'Daemon/barn-owl.png')
+    Must-Reject { Assert-DaemonArtwork $taskbarPublish $sourceAssets } 'missing theme artwork'
     Remove-Item -LiteralPath $uniqueIcon
     Must-Reject { Assert-TaskbarIcon $taskbarPublish } 'missing content-addressed taskbar icon'
     $corruptIcon = [IO.File]::ReadAllBytes($originalIcon); $corruptIcon[0] = $corruptIcon[0] -bxor 1

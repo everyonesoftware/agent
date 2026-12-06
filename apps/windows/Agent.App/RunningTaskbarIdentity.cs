@@ -17,36 +17,55 @@ internal sealed class RunningTaskbarIdentity:IDisposable
 
     private RunningTaskbarIdentity(IPropertyStore store)=>this.store=store;
 
-    public static void Attach(Window window)
+    public static RunningTaskbarIdentity? Attach(Window window, DaemonTheme theme)
     {
         RunningTaskbarIdentity? identity=null;
         try
         {
             var locator=VelopackLocator.Current;
             // Development/portable launches must not invent an installed identity or relaunch target.
-            if(locator.CurrentlyInstalledVersion is null||string.IsNullOrWhiteSpace(locator.AppUserModelId)||string.IsNullOrWhiteSpace(locator.RootAppDir))return;
-            string launcher=Path.Combine(locator.RootAppDir,"Agent.exe");
-            using var original=File.OpenRead(Path.Combine(AppContext.BaseDirectory,"Assets","Agent.ico"));
-            string digest=Convert.ToHexStringLower(SHA256.HashData(original));
-            string iconPath=Path.Combine(AppContext.BaseDirectory,"Assets",$"Agent-{digest}.ico");
-            if(!File.Exists(iconPath)||!File.Exists(launcher))throw new FileNotFoundException("Installed taskbar icon or stable Agent launcher is missing.");
+            if(locator.CurrentlyInstalledVersion is null||string.IsNullOrWhiteSpace(locator.AppUserModelId)||string.IsNullOrWhiteSpace(locator.RootAppDir))return null;
+            // Velopack names the root execution stub from packTitle; the current payload remains Agent.exe.
+            string launcher=Path.Combine(locator.RootAppDir,"Daemon.exe");
+            if(!File.Exists(launcher))launcher=Path.Combine(locator.RootAppDir,"Agent.exe");
+            if(!File.Exists(launcher))throw new FileNotFoundException("Stable Windows launcher is missing.");
             Guid iid=typeof(IPropertyStore).GUID;
             Marshal.ThrowExceptionForHR(SHGetPropertyStoreForWindow(WinRT.Interop.WindowNative.GetWindowHandle(window),ref iid,out var propertyStore));
             identity=new(propertyStore);
             // Shell reads relaunch metadata when the explicit HWND ID is assigned; publish ID last.
             identity.SetString(RelaunchCommand,$"\"{launcher}\"");
-            identity.SetString(RelaunchIconResource,iconPath+",0");
-            identity.SetString(RelaunchDisplayNameResource,"Agent");
+            identity.ApplyIcon(theme);
+            identity.SetString(RelaunchDisplayNameResource,"Daemon");
             identity.SetString(AppUserModelId,locator.AppUserModelId);
             // VT_EMPTY must reach the live HWND, not Window.Closed after destruction.
             var attached=identity;
             window.AppWindow.Closing+=(_,_)=>attached.Dispose();
+            return identity;
         }
         catch(Exception exception)
         {
             identity?.Dispose();
             RecordFailure(exception);
+            return null;
         }
+    }
+
+    public void SetTheme(DaemonTheme theme)
+    {
+        if(store is null)return;
+        try{ApplyIcon(theme);}
+        catch(Exception exception){RecordFailure(exception);}
+    }
+
+    private void ApplyIcon(DaemonTheme theme)
+    {
+        using var original=File.OpenRead(theme.Artwork(".ico"));
+        string digest=Convert.ToHexStringLower(SHA256.HashData(original));
+        string iconPath=theme.Id==Agent.Core.DaemonAppearance.DefaultId
+            ? Path.Combine(AppContext.BaseDirectory,"Assets",$"Agent-{digest}.ico")
+            : Path.Combine(DaemonPalette.AssetDirectory,$"{theme.Id}-{digest}.ico");
+        if(!File.Exists(iconPath))throw new FileNotFoundException("Installed content-addressed Daemon icon is missing.");
+        SetString(RelaunchIconResource,iconPath+",0");
     }
 
     private void SetString(PropertyKey key,string text)

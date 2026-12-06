@@ -5,25 +5,26 @@ import (
 	"testing"
 )
 
-func TestAgentBranding(t *testing.T) {
+func TestDaemonBranding(t *testing.T) {
 	for _, required := range []string{
-		`<title>Agent</title>`, `placeholder="Message Agent"`,
-		`New to Agent?`, `Create your personal Agent account.`,
-		`sender.textContent = role === 'user' ? 'You' : 'Agent'`,
+		`<title>Daemon</title>`, `placeholder="Message Daemon"`,
+		`New to Daemon?`, `Create your personal Daemon account.`,
+		`sender.textContent = role === 'user' ? 'You' : 'Daemon'`,
+		`id="daemon-themes"`, `id="appearance-title"`,
 	} {
 		if !strings.Contains(homePage, required) {
-			t.Errorf("Agent branding is missing %s", required)
+			t.Errorf("Daemon branding is missing %s", required)
 		}
 	}
 	if strings.Contains(homePage, "EveryoneAgent") {
 		t.Error("page still contains the old display name")
 	}
-	if count := strings.Count(homePage, `<span class="mark" aria-hidden="true"></span>Agent`); count != 3 {
-		t.Errorf("loading, login and sidebar must all use the Classic ring Agent lockup; got %d", count)
+	if count := strings.Count(homePage, `<span class="mark" aria-hidden="true"></span>Daemon`); count != 3 {
+		t.Errorf("loading, login and sidebar must all use the Daemon lockup; got %d", count)
 	}
 	for _, required := range []string{`url('/icons/agent.svg')`, `<link rel="icon" type="image/svg+xml" href="/icons/agent.svg">`} {
 		if !strings.Contains(homePage, required) {
-			t.Errorf("Classic ring artwork is missing %s", required)
+			t.Errorf("default Daemon artwork is missing %s", required)
 		}
 	}
 	for _, removed := range []string{`>e1</span>`, `content: 'e1'`} {
@@ -31,8 +32,8 @@ func TestAgentBranding(t *testing.T) {
 			t.Errorf("page still contains retired e1 artwork: %s", removed)
 		}
 	}
-	if siwcAgentName != "Agent" {
-		t.Errorf("new ChatGPT registrations should display Agent, got %q", siwcAgentName)
+	if siwcAgentName != "Daemon" {
+		t.Errorf("new ChatGPT registrations should display Daemon, got %q", siwcAgentName)
 	}
 	// A visual rebrand must not invalidate sessions or saved model preferences.
 	if authCookieName != "everyoneagent_session" {
@@ -48,7 +49,7 @@ func TestHomePageUsesFocusWorkspace(t *testing.T) {
 		`content="dark"`, `id="session-sidebar"`, `id="conversation-list"`,
 		`id="conversation-search"`, `id="current-username"`, `id="account-menu"`,
 		`id="account-menu-toggle"`, `id="sidebar-toggle"`, `id="sidebar-backdrop"`,
-		`id="settings-title"`, `id="chat-thread"`, `#202322`, `#181b1a`, `#b4d6a3`,
+		`id="settings-title"`, `id="chat-thread"`, `var(--background)`, `var(--surface)`, `var(--accent)`,
 	} {
 		if !strings.Contains(homePage, required) {
 			t.Errorf("Focus workspace is missing %s", required)

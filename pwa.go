@@ -10,7 +10,8 @@ import (
 )
 
 // The old 512px PNG remains a native build input only; don't embed or serve it.
-//go:embed pwa/sw.js pwa/icons/agent.svg
+//
+//go:embed pwa/sw.js pwa/icons/*.svg pwa/daemon-themes.css pwa/daemon-appearance.js
 var pwaAssets embed.FS
 
 // Keep content-based build metadata for callers of the existing /version.json.
@@ -64,10 +65,19 @@ func registerWebAssetRoutes(mux *http.ServeMux) {
 		panic(err)
 	}
 	serve("/version.json", "application/json; charset=utf-8", metadata)
-	for path, contentType := range map[string]string{
-		"/sw.js":           "text/javascript; charset=utf-8",
-		"/icons/agent.svg": "image/svg+xml",
-	} {
+	assets := map[string]string{
+		"/sw.js":                "text/javascript; charset=utf-8",
+		"/daemon-appearance.js": "text/javascript; charset=utf-8",
+		"/daemon-themes.css":    "text/css; charset=utf-8",
+	}
+	icons, err := fs.Glob(pwaAssets, "pwa/icons/*.svg")
+	if err != nil {
+		panic(err)
+	}
+	for _, icon := range icons {
+		assets[icon[len("pwa"):]] = "image/svg+xml"
+	}
+	for path, contentType := range assets {
 		body, err := pwaAssets.ReadFile("pwa" + path)
 		if err != nil {
 			panic(err)

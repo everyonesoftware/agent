@@ -8,7 +8,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
-using Windows.UI;
 using Windows.UI.Core;
 
 namespace Agent.App;
@@ -16,9 +15,6 @@ namespace Agent.App;
 public sealed partial class MainWindow
 {
     private const string NewConversationTitle = "New conversation";
-    private static readonly SolidColorBrush Muted = new(Color.FromArgb(255, 163, 174, 166));
-    private static readonly SolidColorBrush SelectedConversation = new(Color.FromArgb(255, 44, 57, 48));
-    private static readonly SolidColorBrush ActiveSettings = new(Color.FromArgb(255, 37, 42, 39));
     private static readonly SolidColorBrush Transparent = new(Microsoft.UI.Colors.Transparent);
     private IReadOnlyList<SavedConversation> savedConversations = [];
     private string chatTitle = NewConversationTitle;
@@ -159,7 +155,7 @@ public sealed partial class MainWindow
         var button = C<Button>("SettingsNav");
         string label = show ? "Back to conversation" : "Settings";
         button.Background = show ? ActiveSettings : Transparent;
-        if (show) button.Foreground = Sage;
+        if (show) button.Foreground = Accent;
         else button.ClearValue(Control.ForegroundProperty);
         AutomationProperties.SetName(button, label);
         ToolTipService.SetToolTip(button, label);

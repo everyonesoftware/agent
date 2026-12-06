@@ -112,7 +112,7 @@ function Get-StartMenuLinks {
             foreach ($file in Get-ChildItem -LiteralPath $root -Filter '*.lnk' -Recurse -File) {
                 $link = $shell.CreateShortcut($file.FullName)
                 try {
-                    if ($file.BaseName -in @('Agent', 'AgentWindows') -or
+                    if ($file.BaseName -in @('Daemon', 'Agent', 'AgentWindows') -or
                         ($installRoot -and $link.TargetPath.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase))) {
                         [pscustomobject]@{ path = $file.FullName; target = $link.TargetPath; arguments = $link.Arguments }
                     }
@@ -126,6 +126,20 @@ function Save-TaskbarEvidence($Candidate) {
     $assets = Join-Path $installRoot 'current\Assets'
     $icon = Join-Path $assets 'Agent.ico'
     $hash = (Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash.ToLowerInvariant()
+    $catalog = Get-Content -LiteralPath (Join-Path $assets 'Daemon/themes.json') -Raw | ConvertFrom-Json
+    $ids = @('fox','marten','hare','snow-leopard','mottled-cat','barn-owl')
+    if ($catalog.default -cne 'fox' -or ($catalog.themes.id -join ',') -cne ($ids -join ',')) { throw 'Installed Daemon theme catalog is incomplete' }
+    foreach ($id in $ids) {
+        $variant = Join-Path $assets "Daemon/$id.ico"
+        $image = Get-Item -LiteralPath (Join-Path $assets "Daemon/$id.png")
+        $variantHash = (Get-FileHash -LiteralPath $variant -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($image.Length -le 0) { throw "Empty Daemon artwork: $id" }
+        if ($id -ceq 'fox') {
+            if ($variantHash -cne $hash) { throw 'Installed default icon is not Red fox' }
+        } elseif ((Get-FileHash -LiteralPath (Join-Path $assets "Daemon/$id-$variantHash.ico") -Algorithm SHA256).Hash.ToLowerInvariant() -cne $variantHash) {
+            throw "Installed content-addressed Daemon icon is mismatched: $id"
+        }
+    }
     $taskbarIcon = Join-Path $assets "Agent-$hash.ico"
     if ((Get-FileHash -LiteralPath $taskbarIcon -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hash) {
         throw 'Installed content-addressed taskbar icon differs from Agent artwork'
@@ -137,9 +151,9 @@ function Save-TaskbarEvidence($Candidate) {
         displayName = [AgentSmoke.Native]::ReadTaskbarProperty($Candidate.Handle, 4)
     }
     Write-Json $properties 'taskbar-properties.json'
-    if ($properties.appId -cne 'velopack.AgentWindows' -or $properties.displayName -cne 'Agent' -or
+    if ($properties.appId -cne 'velopack.AgentWindows' -or $properties.displayName -cne 'Daemon' -or
         $properties.iconResource -cne "$taskbarIcon,0" -or
-        $properties.relaunchCommand -cne ('"' + (Join-Path $installRoot 'Agent.exe') + '"')) {
+        $properties.relaunchCommand -cne ('"' + (Join-Path $installRoot 'Daemon.exe') + '"')) {
         throw 'Running window taskbar identity/icon does not match the installed Agent application'
     }
     [UIntPtr]$result = [UIntPtr]::Zero
@@ -209,7 +223,7 @@ function Save-WindowScreenshot($Candidate) {
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     $automation = [System.Windows.Automation.AutomationElement]::FromHandle($Candidate.Handle)
     $realized = @()
-    foreach ($label in @('Connect to your Agent server','Server address','Username','Sign in')) {
+    foreach ($label in @('Connect to your Daemon server','Server address','Username','Sign in')) {
         $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$label)
         $elements = $automation.FindAll([System.Windows.Automation.TreeScope]::Descendants,$condition)
         $matched = $false
@@ -349,7 +363,7 @@ namespace AgentSmoke {
     Invoke-BoundedProcess $installer @('--silent', '--installto', $installRoot, '--log', (Join-Path $evidence 'install.log')) 'install'
     $appExe = Join-Path $installRoot 'current\Agent.exe'
     $updateExe = Join-Path $installRoot 'Update.exe'
-    foreach ($relative in @('Update.exe', 'current\Agent.exe', 'current\Agent.dll', 'current\Agent.runtimeconfig.json',
+    foreach ($relative in @('Update.exe', 'Daemon.exe', 'current\Agent.exe', 'current\Agent.dll', 'current\Agent.runtimeconfig.json',
         'current\Microsoft.UI.Xaml.dll', 'current\Microsoft.WindowsAppRuntime.dll', 'current\coreclr.dll', 'current\hostfxr.dll', 'current\resources.pri')) {
         $file = Get-Item -LiteralPath (Join-Path $installRoot $relative)
         if ($file.Length -le 0) { throw "Empty installed file: $relative" }
@@ -357,14 +371,15 @@ namespace AgentSmoke {
     Write-Json @(Get-ChildItem -LiteralPath $installRoot -Recurse -File | Select-Object FullName, Length) 'installed-files.json'
     if (-not (Test-Path -LiteralPath $registryPath)) { throw 'Installer did not register AgentWindows' }
     $registration = Get-ItemProperty -LiteralPath $registryPath
+    if ($registration.DisplayName -cne 'Daemon') { throw 'Installer did not register the Daemon display name' }
     if ($registration.InstallLocation.TrimEnd('\') -ine $installRoot.TrimEnd('\')) { throw 'Installer registered a different install location' }
     # Registry provider metadata includes recursive PSDrive/PSProvider object graphs.
     # Serializing that live object can hang despite the bounded installer process.
     Write-Json ($registration | Select-Object DisplayName, DisplayVersion, InstallLocation, UninstallString) 'registration.json'
     $links = @(Get-StartMenuLinks)
     Write-Json $links 'installed-shortcuts.json'
-    if (-not @($links | Where-Object { $_.target.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase) }).Count) {
-        throw 'No installed Agent Start menu shortcut targets the isolated installation'
+    if (-not @($links | Where-Object { [IO.Path]::GetFileNameWithoutExtension($_.path) -ceq 'Daemon' -and $_.target -ieq $appExe }).Count) {
+        throw 'No installed Daemon Start menu shortcut targets the isolated installation'
     }
     $summary.installVerified = $true
     $previousDiagnostics = $env:AGENT_STARTUP_DIAGNOSTICS
@@ -392,7 +407,7 @@ namespace AgentSmoke {
             $title = $item.Title
             $observations.Add(@{ utc = [DateTime]::UtcNow.ToString('o'); pid = $appPid; title = $title
                 handle = $item.Handle.ToInt64(); responsive = $item.Responsive; width = $item.Width; height = $item.Height })
-            if ($title -eq 'Agent' -and $item.Responsive -and $item.Width -ge 100 -and $item.Height -ge 100) { $candidate = $item }
+            if ($title -eq 'Daemon' -and $item.Responsive -and $item.Width -ge 100 -and $item.Height -ge 100) { $candidate = $item }
         }
         if ($candidate) {
             if ($candidate.Handle -eq $lastHandle) { $stableSamples++ } else { $stableSamples = 1 }
@@ -402,7 +417,7 @@ namespace AgentSmoke {
         Start-Sleep -Milliseconds 1000
     }
     Write-Json @($observations.ToArray()) 'window-observations.json'
-    if (-not $window) { throw "No real responsive visible Agent title/handle within ${WindowTimeoutSeconds}s" }
+    if (-not $window) { throw "No real responsive visible Daemon title/handle within ${WindowTimeoutSeconds}s" }
     Write-Json @{ pid = $appPid; executable = $appExe; title = $window.Title; handle = $window.Handle.ToInt64()
         responsiveSamples = $stableSamples; width = $window.Width; height = $window.Height } 'window.json'
     Save-WindowScreenshot $window

@@ -27,19 +27,22 @@ test('generator emits an immutable full SHA256 taskbar ICO with exact original b
 
 test('running HWND receives installed taskbar identity before activation and clears before close', () => {
     const program = read('../Agent.App/Program.cs');
-    assert.match(program, /RunningTaskbarIdentity\.Attach\(window\);\s*window\.Activate\(\)/, 'running taskbar hookup is missing before Activate');
+    assert.match(program, /window\.AttachTaskbarIdentity\(\);\s*window\.Activate\(\)/, 'running taskbar hookup is missing before Activate');
     const helper = read('../Agent.App/RunningTaskbarIdentity.cs');
     assert.match(helper, /VelopackLocator\.Current/);
     assert.match(helper, /string\.IsNullOrWhiteSpace\(locator\.AppUserModelId\)/);
     assert.match(helper, /locator\.CurrentlyInstalledVersion is null/);
     assert.match(helper, /Path\.Combine\(locator\.RootAppDir,"Agent\.exe"\)/);
+    assert.match(helper, /Path\.Combine\(locator\.RootAppDir,"Daemon\.exe"\)/);
     assert.match(helper, /WindowNative\.GetWindowHandle\(window\)/);
     assert.match(helper, /SHA256\.HashData/);
     assert.match(helper, /Convert\.ToHexStringLower/);
     assert.match(helper, /File\.Exists\(iconPath\)/);
+    assert.ok(helper.includes('theme.Id}-{digest}.ico'));
+    assert.ok(read('../Agent.App/MainWindow.Appearance.cs').includes('taskbarIdentity?.SetTheme(selectedTheme)'));
     assert.match(helper, /SetString\(RelaunchCommand,.*launcher/);
     assert.match(helper, /SetString\(RelaunchIconResource,iconPath\+",0"\)/);
-    assert.match(helper, /SetString\(RelaunchDisplayNameResource,"Agent"\)/);
+    assert.match(helper, /SetString\(RelaunchDisplayNameResource,"Daemon"\)/);
     assert.match(helper, /SetString\(AppUserModelId,locator\.AppUserModelId\)/);
     assert.ok(helper.indexOf('SetString(AppUserModelId,') > helper.indexOf('SetString(RelaunchDisplayNameResource,'), 'relaunch properties must precede ID');
     assert.match(helper, /AppWindow\.Closing\+=.*Dispose\(\)/);

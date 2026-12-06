@@ -33,7 +33,7 @@ const (
 	siwcIssuer       = "https://auth.openai.com"
 	siwcResource     = "https://api.openai.com/v1"
 	siwcClientID     = "dynamic_agent_client"
-	siwcAgentName    = "Agent"
+	siwcAgentName    = "Daemon"
 	siwcScope        = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
 )
 
