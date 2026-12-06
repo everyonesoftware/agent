@@ -105,7 +105,7 @@ const noUpdatePaths = /^\/(?:sw\.js|version(?:\.json)?|manifest\.webmanifest|off
 async function checkSettings(tab, version, width) {
   await tab.wait(`${signedIn} && ${settings}`, 'Signed-in Settings did not render');
   const card = await tab.js(`(() => {
-    const card = document.querySelector('#settings-panel .settings-card');
+    const card = document.querySelector('#settings-panel #current-version').closest('.settings-card');
     const bounds = card.getBoundingClientRect();
     return { title: card.querySelector('h2')?.textContent, content: card.textContent.trim(),
       hasAction: !!card.querySelector('a, button, input, [role="button"]'),
