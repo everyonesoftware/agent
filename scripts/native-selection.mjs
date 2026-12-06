@@ -25,6 +25,7 @@ export function affected(paths) {
 // Only the supported, unambiguous workflow shape can establish an unchanged input.
 // New shared YAML keys fail closed until deliberately incorporated here.
 export function workflowInputs(text) {
+  text=text.replaceAll('\r\n','\n');
   const sections = {}; let key;
   for(const line of text.split('\n')) {
     if(!line.trim() || /^\s*#/.test(line)) continue;
@@ -71,12 +72,16 @@ export function decide({root='.',platform,baseline,force=false}) {
   }
   return {build,baseline,head,paths,reason:build?'inputs changed since verified publication':'unchanged'};
 }
+export function select(inventory,{root='.',force='none'}={}) {
+  if(!['none','all',...platforms].includes(force)) throw new Error('Invalid force platform.');
+  return Object.fromEntries(platforms.map(platform=>[platform,decide({root,platform,baseline:inventory[platform]?.manifest.commit??null,force:force==='all'||force===platform})]));
+}
 export async function main(argv=process.argv.slice(2)) {
-  const { options, client, discover }=await import('./native-release.mjs');
+  const { options, client, discover, repository }=await import('./native-release.mjs');
   const o=options(argv,['repository','github-output','force']);
-  if(!['none','all',...platforms].includes(o.force??'none')) throw new Error('Invalid force platform.');
+  if(o.repository?.toLowerCase()!==repository) throw new Error('Daemon selection requires '+repository+'.');
   const inventory=discover(client(o.repository));
-  const result=Object.fromEntries(platforms.map(platform=>[platform,decide({platform,baseline:inventory[platform]?.manifest.commit??null,force:o.force==='all'||o.force===platform})]));
+  const result=select(inventory,{force:o.force});
   if(o['github-output']) appendFileSync(o['github-output'],platforms.map(p=>`${p}=${result[p].build}\n`).join(''));
   console.log(JSON.stringify(result,null,2)); return result;
 }

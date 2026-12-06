@@ -6,12 +6,12 @@ $work = Join-Path $env:TMPDIR ('agent-conversation-sidebar-' + [Guid]::NewGuid()
 $null = New-Item -ItemType Directory -Path $work
 node (Join-Path $here 'prepare.mjs') $work
 if ($LASTEXITCODE -ne 0) { throw 'Could not prepare disposable source copy' }
-dotnet build (Join-Path $work 'Agent.App/Agent.App.csproj') -c Release --nologo
+dotnet build (Join-Path $work 'Daemon.App/Daemon.App.csproj') -c Release --nologo
 if ($LASTEXITCODE -ne 0) { throw 'Disposable native build failed' }
-$app = Join-Path $work 'Agent.App/bin/Release/net10.0-windows10.0.19041.0/win-x64/Agent.exe'
-$oldDiagnostics = $env:AGENT_STARTUP_DIAGNOSTICS
+$app = Join-Path $work 'Daemon.App/bin/Release/net10.0-windows10.0.19041.0/win-x64/Daemon.exe'
+$oldDiagnostics = $env:DAEMON_STARTUP_DIAGNOSTICS
 $oldAppearanceOnly = $env:AGENT_FIXTURE_APPEARANCE_ONLY
-$env:AGENT_STARTUP_DIAGNOSTICS = $work
+$env:DAEMON_STARTUP_DIAGNOSTICS = $work
 $env:AGENT_FIXTURE_APPEARANCE_ONLY = if ($AppearanceOnly) { '1' } else { $null }
 try {
     $p = Start-Process -FilePath $app -WorkingDirectory (Split-Path -Parent $app) -PassThru
@@ -26,6 +26,6 @@ try {
     if ($p.ExitCode -ne 0 -or $results[-1] -ne 'SUCCESS') { throw 'Disposable sidebar fixture failed' }
 } finally {
     if ($p -and !$p.HasExited) { Stop-Process -Id $p.Id }
-    $env:AGENT_STARTUP_DIAGNOSTICS = $oldDiagnostics
+    $env:DAEMON_STARTUP_DIAGNOSTICS = $oldDiagnostics
     $env:AGENT_FIXTURE_APPEARANCE_ONLY = $oldAppearanceOnly
 }

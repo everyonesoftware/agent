@@ -1,4 +1,4 @@
-using Agent.Core;
+using Daemon.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -12,7 +12,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Agent.App;
+namespace Daemon.App;
 
 public sealed partial class MainWindow
 {
@@ -29,7 +29,7 @@ public sealed partial class MainWindow
 
     private async Task RunSidebarFixtureAsync()
     {
-        string log = Path.Combine(Environment.GetEnvironmentVariable("AGENT_STARTUP_DIAGNOSTICS")!, "sidebar-result.log");
+        string log = Path.Combine(Environment.GetEnvironmentVariable("DAEMON_STARTUP_DIAGNOSTICS")!, "sidebar-result.log");
         void Result(string line) => File.AppendAllText(log, line + Environment.NewLine);
         void Check(bool ok, string description)
         {

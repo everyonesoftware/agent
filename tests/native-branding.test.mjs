@@ -10,7 +10,7 @@ test('the six Daemon themes share one ordered catalog with accessible foreground
  const catalog = load('pwa/daemon-themes.json');
  assert.equal(catalog.default, 'fox');
  assert.deepEqual(catalog.themes.map(theme => theme.id), ['fox', 'marten', 'hare', 'snow-leopard', 'mottled-cat', 'barn-owl']);
- for (const path of ['apps/android/app/src/main/assets/daemon-themes.json', 'apps/windows/Agent.App/Assets/Daemon/themes.json']) {
+ for (const path of ['apps/android/app/src/main/assets/daemon-themes.json', 'apps/windows/Daemon.App/Assets/Daemon/themes.json']) {
   assert.deepEqual(load(path), catalog);
  }
  const luminance = hex => hex.slice(1).match(/../g).map(part => parseInt(part, 16) / 255)

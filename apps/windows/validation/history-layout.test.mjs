@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-const read = name => fs.readFileSync(new URL('../Agent.App/' + name, import.meta.url), 'utf8');
+const read = name => fs.readFileSync(new URL('../Daemon.App/' + name, import.meta.url), 'utf8');
 const dialog = read('MainWindow.History.cs');
 
 test('both usage dialogs show the native chart and summary instead of a raw observation list', () => {

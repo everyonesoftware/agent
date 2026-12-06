@@ -44,7 +44,7 @@ function rgbPng(image) {
 }
 const check = process.argv.includes('--check');
 const android = 'apps/android/app/src/main/';
-const windows = 'apps/windows/Agent.App/Assets/';
+const windows = 'apps/windows/Daemon.App/Assets/';
 const output = (path, data) => {
  const file = fileURLToPath(new URL(path, root));
  const bytes = Buffer.from(data);
@@ -104,9 +104,9 @@ try {
    output('pwa/icons/agent.svg', svg);
    output('pwa/icons/icon-512.png', rgb);
    output(android + 'res/drawable-nodpi/agent_icon.png', rgb);
-   output(windows + 'Agent.png', rgb);
-   output(windows + 'Agent.ico', ico);
-   output(windows + `Agent-${createHash('sha256').update(ico).digest('hex')}.ico`, ico);
+   output(windows + 'Daemon.png', rgb);
+   output(windows + 'Daemon.ico', ico);
+   output(windows + `Daemon-${createHash('sha256').update(ico).digest('hex')}.ico`, ico);
   }
  }
 } finally { rmSync(temporary, { recursive:true, force:true }); }

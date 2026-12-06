@@ -26,6 +26,9 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      packages: read
     outputs:
       version: ${{ steps.version.outputs.value }}
       android: ${{ steps.selection.outputs.android }}
@@ -124,6 +127,13 @@ jobs:
           npm ci --prefix scripts/branding --ignore-scripts --no-audit --no-fund
           node --test tests/native-*.test.mjs tests/current-downloads.test.mjs
 
+      - name: Authenticate registry publication readback
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Select platform inputs against verified publications
         id: selection
         env:
@@ -168,7 +178,7 @@ jobs:
         id: metadata
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/everyonesoftware/agent
+          images: ghcr.io/everyonesoftware/daemon
           labels: |
             org.opencontainers.image.version=${{ needs.verify.outputs.version }}
           tags: |
@@ -220,7 +230,6 @@ jobs:
           archive: true
       - name: Verify registry digest and retain container publication identity
         env:
-          GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           SOURCE_COMMIT: ${{ github.sha }}
           COMMIT_COUNT: ${{ needs.verify.outputs.version }}
@@ -230,7 +239,7 @@ jobs:
       - name: Retain verified container publication
         uses: actions/upload-artifact@v7
         with:
-          name: agent-container-${{ github.sha }}
+          name: daemon-container-${{ github.sha }}
           path: dist/container/
           if-no-files-found: error
           retention-days: 30
@@ -280,11 +289,11 @@ jobs:
           printf '%s' "$AGENT_KEYSTORE_BASE64" | base64 --decode > "$AGENT_KEYSTORE_PATH"
           bash apps/android/gradlew -p apps/android "-PagentCommitCount=$COMMIT_COUNT" :app:assembleRelease --no-daemon
           node scripts/native-release.mjs package-android --apk apps/android/app/build/outputs/apk/release/app-release.apk --apksigner "$ANDROID_HOME/build-tools/36.0.0/apksigner" --aapt "$ANDROID_HOME/build-tools/36.0.0/aapt" --directory dist/android
-          test -s "dist/android/Agent-android-0.1.$COMMIT_COUNT.apk"
+          test -s "dist/android/Daemon-android-0.1.$COMMIT_COUNT.apk"
       - name: Retain signed Android publication
         uses: actions/upload-artifact@v7
         with:
-          name: agent-android-${{ github.sha }}
+          name: daemon-android-${{ github.sha }}
           path: dist/android/
           if-no-files-found: error
           retention-days: 30
@@ -317,19 +326,19 @@ jobs:
         timeout-minutes: 6
         env:
           NATIVE_VERSION: 0.1.${{ needs.verify.outputs.version }}
-        run: ./scripts/test-windows-installer.ps1 -InstallerPath "dist/windows/AgentWindows-${env:NATIVE_VERSION}-win-x64-Setup.exe" -EvidenceDirectory dist/windows-smoke
+        run: ./scripts/test-windows-installer.ps1 -InstallerPath "dist/windows/DaemonWindows-${env:NATIVE_VERSION}-win-x64-Setup.exe" -EvidenceDirectory dist/windows-smoke
       - name: Retain Windows smoke evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: agent-windows-smoke-${{ github.sha }}
+          name: daemon-windows-smoke-${{ github.sha }}
           path: dist/windows-smoke/
           if-no-files-found: warn
           retention-days: 14
       - name: Retain verified Windows publication
         uses: actions/upload-artifact@v7
         with:
-          name: agent-windows-${{ github.sha }}
+          name: daemon-windows-${{ github.sha }}
           path: dist/windows/
           if-no-files-found: error
           retention-days: 30
@@ -343,6 +352,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      packages: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -355,22 +365,28 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
+      - name: Authenticate registry publication readback
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/download-artifact@v8
         if: needs.android.result == 'success'
         with:
-          name: agent-android-${{ github.sha }}
+          name: daemon-android-${{ github.sha }}
           path: dist/android
           digest-mismatch: error
       - uses: actions/download-artifact@v8
         if: needs.windows.result == 'success'
         with:
-          name: agent-windows-${{ github.sha }}
+          name: daemon-windows-${{ github.sha }}
           path: dist/windows
           digest-mismatch: error
       - uses: actions/download-artifact@v8
         if: needs.publish.result == 'success'
         with:
-          name: agent-container-${{ github.sha }}
+          name: daemon-container-${{ github.sha }}
           path: dist/container
           digest-mismatch: error
       - name: Publish new platform bytes without clobber and read exact assets back

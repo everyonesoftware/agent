@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const source = readFileSync(new URL('app/src/main/java/com/everyonesoftware/agent/MainActivity.kt', import.meta.url), 'utf8');
+const source = readFileSync(new URL('app/src/main/java/com/everyonesoftware/daemon/MainActivity.kt', import.meta.url), 'utf8');
 
 test('the conversation drawer header offers plus followed by one persistent magnifier', () => {
  const drawer = source.slice(source.indexOf('ModalDrawerSheet('), source.indexOf('Scaffold(topBar='));

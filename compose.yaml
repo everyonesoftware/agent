@@ -1,11 +1,11 @@
 services:
-  everyoneagent:
-    image: ghcr.io/everyonesoftware/agent:${APP_VERSION:-latest}
+  daemon:
+    image: ghcr.io/everyonesoftware/daemon:${APP_VERSION:-latest}
     pull_policy: always
-    container_name: everyoneagent
+    container_name: daemon
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "/agent", "healthz"]
+      test: ["CMD", "/daemon", "healthz"]
       interval: 30s
       timeout: 5s
       start_period: 10s

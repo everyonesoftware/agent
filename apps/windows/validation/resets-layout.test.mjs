@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-const read = name => readFileSync(new URL(`../Agent.App/${name}`, import.meta.url), 'utf8');
+const read = name => readFileSync(new URL(`../Daemon.App/${name}`, import.meta.url), 'utf8');
 
 test('ChatGPT Settings has a separate reset balance and native collapsed history', () => {
   const shell = read('Shell.xaml');

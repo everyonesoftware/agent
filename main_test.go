@@ -84,7 +84,7 @@ func TestHealthzCommandTimesOut(t *testing.T) {
 
 func TestUnknownCommand(t *testing.T) {
 	for _, args := range [][]string{{"unknown"}, {"healthz", "extra"}} {
-		if err := run(args); err == nil || err.Error() != "usage: agent [healthz]" {
+		if err := run(args); err == nil || err.Error() != "usage: daemon [healthz]" {
 			t.Fatalf("run(%q) = %v, want usage error", args, err)
 		}
 	}
@@ -96,11 +96,12 @@ func TestContainerExecutablePaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, required := range []string{
-		`-o /out/agent .`,
-		`COPY --from=build /out/agent /agent`,
-		`ENTRYPOINT ["/agent"]`,
+		`-o /out/daemon .`,
+		`COPY --from=build /out/daemon /daemon`,
+		`ENTRYPOINT ["/daemon"]`,
 		// Existing Compose deployments can retain their old health checks.
-		`COPY --from=build /out/agent /everyoneagent`,
+		`COPY --from=build /out/daemon /everyoneagent`,
+		`COPY --from=build /out/daemon /agent`,
 	} {
 		if !strings.Contains(string(dockerfile), required) {
 			t.Errorf("container executable contract is missing %s", required)
@@ -110,7 +111,9 @@ func TestContainerExecutablePaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(compose), `test: ["CMD", "/agent", "healthz"]`) {
-		t.Error("default Compose health check must use /agent healthz")
+	for _, required := range []string{`image: ghcr.io/everyonesoftware/daemon:`, `container_name: daemon`, `test: ["CMD", "/daemon", "healthz"]`, `- everyoneagent-data:/data`} {
+		if !strings.Contains(string(compose), required) {
+			t.Errorf("default Compose must use the Daemon image without abandoning the existing data volume: missing %s", required)
+		}
 	}
 }

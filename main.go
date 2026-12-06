@@ -18,7 +18,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) != 0 && (len(args) != 1 || args[0] != "healthz") {
-		return fmt.Errorf("usage: agent [healthz]")
+		return fmt.Errorf("usage: daemon [healthz]")
 	}
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -42,7 +42,7 @@ func run(args []string) error {
 		return nil
 	}
 	addr := ":" + port
-	log.Printf("Agent listening on %s", addr)
+	log.Printf("Daemon listening on %s", addr)
 	server := newServer().(*applicationServer)
 	server.startBackground()
 	defer server.close()

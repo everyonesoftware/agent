@@ -3,6 +3,12 @@
 Native Kotlin/Compose client; protocol and privacy boundaries are in
 `../../docs/NATIVE-CLIENT-CONTRACT.md`.
 
+Daemon (`com.everyonesoftware.daemon`) installs separately from Agent
+(`com.everyonesoftware.agent`). Install the Daemon APK, reconnect to your server,
+and sign in again. Daemon does not read or migrate Agent's private settings,
+session, or Keystore keys. Conversations remain on the server, and the server
+session cookie still uses the existing `everyoneagent_session` wire name.
+
 ## Local validation
 
 From the repository root, source `/opt/data/tools/android-env.sh`, then run:
@@ -60,7 +66,7 @@ Install both debug APKs on the owned emulator, reverse only its port, and run:
 
 ```sh
 adb -s "$OWNED_SERIAL" reverse tcp:19371 tcp:19371
-adb -s "$OWNED_SERIAL" shell am instrument -w -r -e agentFixture http://127.0.0.1:19371/ com.everyonesoftware.agent.test/androidx.test.runner.AndroidJUnitRunner > "$RESULT_LOG" 2>&1
+adb -s "$OWNED_SERIAL" shell am instrument -w -r -e agentFixture http://127.0.0.1:19371/ com.everyonesoftware.daemon.test/androidx.test.runner.AndroidJUnitRunner > "$RESULT_LOG" 2>&1
 node apps/android/verify-instrumentation.mjs "$RESULT_LOG" 14
 ```
 
@@ -79,15 +85,23 @@ and rejects failures, crashes, assumption skips and truncated output. adb may ex
 zero on a failed test. Keep long instrumentation commands in tracked background
 jobs and await their actual result.
 
-`app/src/test/resources/valid-update.apk` is a small, test-only signed archive
-containing the debug binary manifest and an uncompressed tamper marker. Its
-self-signed test certificate is unrelated to the dedicated production signing
-identity. No private key is checked in. `ApkSignatureTest` mutates signed payload
-bytes and requires cryptographic rejection even if download metadata were changed.
+`app/src/test/resources/valid-update.apk` deliberately retains the historical
+Agent binary manifest. It is a small, test-only signed archive for
+`ApkSignatureTest`, which mutates the uncompressed signed tamper marker and
+requires cryptographic rejection even if download metadata were changed. The
+test-only signer is unrelated to the dedicated production signing identity, and
+no private key is checked in. `UpdatePolicyTest` separately verifies that only
+the Daemon package can update Daemon, even when Agent has the same signer.
 
 ## Release
 
-Use the dedicated Agent signing environment supplied by the parent/release job.
+Daemon discovers updates in `everyonesoftware/daemon` using
+`daemon-android-release.json` and `Daemon-android.apk`. The matching user-facing
+download is `Daemon-android-0.1.N.apk`. Do not publish a Daemon APK under Agent's
+old updater asset name.
+
+Keep the existing dedicated Android signing identity and `AGENT_KEYSTORE_*` /
+`AGENT_KEY_*` environment supplied by the release job.
 Never print signing variables or put keystores in this checkout. `assembleRelease`
 requires full history, a clean committed tree and the actual commit-count version.
 A dirty development checkout cannot produce a publication-ready build; do not

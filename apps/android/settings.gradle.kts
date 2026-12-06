@@ -10,5 +10,5 @@ dependencyResolutionManagement {
   mavenCentral()
  }
 }
-rootProject.name = "Agent"
+rootProject.name = "Daemon"
 include(":app")

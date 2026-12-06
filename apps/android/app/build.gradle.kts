@@ -9,9 +9,9 @@ val count = requireNotNull(countText.toIntOrNull()?.takeIf { it <= 2100000000 })
 val keys = listOf("AGENT_KEYSTORE_PATH", "AGENT_KEYSTORE_PASSWORD", "AGENT_KEY_ALIAS", "AGENT_KEY_PASSWORD").map { providers.environmentVariable(it).orNull }
 require(keys.all { it.isNullOrEmpty() } || keys.all { !it.isNullOrEmpty() }) { "Supply all four AGENT signing variables" }
 android {
- namespace = "com.everyonesoftware.agent"; compileSdk = 36; buildToolsVersion = "36.0.0"
+ namespace = "com.everyonesoftware.daemon"; compileSdk = 36; buildToolsVersion = "36.0.0"
  defaultConfig {
-  applicationId = "com.everyonesoftware.agent"; minSdk = 26; targetSdk = 36
+  applicationId = "com.everyonesoftware.daemon"; minSdk = 26; targetSdk = 36
   versionCode = count; versionName = "0.1.$count"
   buildConfigField("String", "SOURCE_COMMIT", "\"${gitText("rev-parse", "HEAD")}\"")
   testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

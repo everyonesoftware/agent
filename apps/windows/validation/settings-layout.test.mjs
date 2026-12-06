@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
-const app = new URL('../Agent.App/', import.meta.url);
+const app = new URL('../Daemon.App/', import.meta.url);
 const read = name => fs.readFileSync(new URL(name, app), 'utf8');
 const shell = read('Shell.xaml');
 const settings = read('MainWindow.Settings.cs');
@@ -52,7 +52,7 @@ test('empty feedback does not consume rows but nonempty Settings messages remain
 test('update offer keeps its product and version in the header, with collapsed cached change details', () => {
   assert.match(shell, /<ContentControl x:Name="UpdatesSection"[^>]*\/>/);
   assert.match(shell, /<ContentControl x:Name="ChangelogStaging"[^>]*Visibility="Collapsed"[^>]*>\s*<Expander x:Name="WhatsNew"[^>]*IsExpanded="False"[\s\S]*?x:Name="Changelog"/);
-  assert.match(read('Agent.App.csproj'), /PackageReference Include="EveryoneSoftware\.WindowsCommon" Version="\[0\.1\.15\]"/);
+  assert.match(read('Daemon.App.csproj'), /PackageReference Include="EveryoneSoftware\.WindowsCommon" Version="\[0\.1\.15\]"/);
   assert.match(settings, /new WindowsUpdatesPanel\("Daemon", installedVersion\)/);
   assert.match(settings, /C<ContentControl>\("UpdatesSection"\)\.Content = panel\.View/);
   assert.doesNotMatch(main + settings, /WhatsNew"\)\.Expanding|LoadNotesAsync/);
@@ -68,7 +68,7 @@ test('Settings applies the selected theme to the update badge and all section ba
   assert.ok(appearance.includes('updatesPanel.SetBadgeColors(' + colors + ')'));
 });
 
-test('commit boxes are accessible native links with full Agent destinations', () => {
+test('commit boxes are accessible native links with full Daemon destinations', () => {
   assert.match(settings, /WindowsGithubSource\.Repository\}\/compare\/\{notes\.From\}\.\.\.\{notes\.To\}/);
   assert.match(settings, /WindowsGithubSource\.Repository\}\/commit\/\{commit\.Sha\}/);
   assert.match(settings, /NavigateUri = new Uri\(uri\)/);

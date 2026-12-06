@@ -3,7 +3,7 @@
 .SYNOPSIS
 Fail-closed native Windows install / visible-window / uninstall acceptance gate.
 .DESCRIPTION
-Run only on a disposable, unlocked interactive Windows account with no existing Agent
+Run only on a disposable, unlocked interactive Windows account with no existing Daemon
 installation/profile. Requires PowerShell 7.2+. EvidenceDirectory must be empty/new.
 No package extraction, process-only success, or headless fallback is allowed.
 Pinned primary references for velopack/1.2.161 (not latest-version CLI assumptions):
@@ -12,11 +12,11 @@ https://github.com/velopack/velopack/blob/1.2.161/src/bins/src/update.rs
 https://github.com/velopack/velopack/blob/1.2.161/src/bins/src/commands/install.rs
 https://github.com/velopack/velopack/blob/1.2.161/src/bins/src/commands/uninstall.rs
 https://github.com/velopack/velopack/blob/1.2.161/src/bins/src/windows/registry.rs
-Setup --silent suppresses first launch; launch the installed current\Agent.exe ourselves.
+Setup --silent suppresses first launch; launch the installed current\Daemon.exe ourselves.
 Uninstall returns success even when some removals fail; independently verify removal.
 A scheduled self-delete can leave Update.exe briefly; poll, never manually delete to pass.
 .EXAMPLE
-pwsh -File scripts/test-windows-installer.ps1 -InstallerPath dist/windows-build/releases/AgentWindows-win-x64-Setup.exe -EvidenceDirectory dist/windows-installer-smoke
+pwsh -File scripts/test-windows-installer.ps1 -InstallerPath dist/windows/DaemonWindows-0.1.123-win-x64-Setup.exe -EvidenceDirectory dist/windows-installer-smoke
 #>
 [CmdletBinding()]
 param(
@@ -47,7 +47,8 @@ $mutationStarted = $false
 $transcriptStarted = $false
 $nativeReady = $false
 $window = $null
-$registryPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AgentWindows'
+$registryPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DaemonWindows'
+$expectedShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Everyone Software\Daemon.lnk'
 
 function Write-Json($Value, [string]$Name) {
     ConvertTo-Json -InputObject $Value -Depth 12 | Set-Content -LiteralPath (Join-Path $evidence $Name) -Encoding utf8
@@ -112,7 +113,7 @@ function Get-StartMenuLinks {
             foreach ($file in Get-ChildItem -LiteralPath $root -Filter '*.lnk' -Recurse -File) {
                 $link = $shell.CreateShortcut($file.FullName)
                 try {
-                    if ($file.BaseName -in @('Daemon', 'Agent', 'AgentWindows') -or
+                    if ($file.FullName -ieq $expectedShortcut -or
                         ($installRoot -and $link.TargetPath.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase))) {
                         [pscustomobject]@{ path = $file.FullName; target = $link.TargetPath; arguments = $link.Arguments }
                     }
@@ -124,7 +125,7 @@ function Get-StartMenuLinks {
 function Save-TaskbarEvidence($Candidate) {
     # A custom title-bar Image does not establish the icon Explorer uses.
     $assets = Join-Path $installRoot 'current\Assets'
-    $icon = Join-Path $assets 'Agent.ico'
+    $icon = Join-Path $assets 'Daemon.ico'
     $hash = (Get-FileHash -LiteralPath $icon -Algorithm SHA256).Hash.ToLowerInvariant()
     $catalog = Get-Content -LiteralPath (Join-Path $assets 'Daemon/themes.json') -Raw | ConvertFrom-Json
     $ids = @('fox','marten','hare','snow-leopard','mottled-cat','barn-owl')
@@ -140,29 +141,29 @@ function Save-TaskbarEvidence($Candidate) {
             throw "Installed content-addressed Daemon icon is mismatched: $id"
         }
     }
-    $taskbarIcon = Join-Path $assets "Agent-$hash.ico"
+    $taskbarIcon = Join-Path $assets "Daemon-$hash.ico"
     if ((Get-FileHash -LiteralPath $taskbarIcon -Algorithm SHA256).Hash.ToLowerInvariant() -cne $hash) {
-        throw 'Installed content-addressed taskbar icon differs from Agent artwork'
+        throw 'Installed content-addressed taskbar icon differs from Daemon artwork'
     }
     $properties = [ordered]@{
-        appId = [AgentSmoke.Native]::ReadTaskbarProperty($Candidate.Handle, 5)
-        relaunchCommand = [AgentSmoke.Native]::ReadTaskbarProperty($Candidate.Handle, 2)
-        iconResource = [AgentSmoke.Native]::ReadTaskbarProperty($Candidate.Handle, 3)
-        displayName = [AgentSmoke.Native]::ReadTaskbarProperty($Candidate.Handle, 4)
+        appId = [DaemonSmoke.Native]::ReadTaskbarProperty($Candidate.Handle, 5)
+        relaunchCommand = [DaemonSmoke.Native]::ReadTaskbarProperty($Candidate.Handle, 2)
+        iconResource = [DaemonSmoke.Native]::ReadTaskbarProperty($Candidate.Handle, 3)
+        displayName = [DaemonSmoke.Native]::ReadTaskbarProperty($Candidate.Handle, 4)
     }
     Write-Json $properties 'taskbar-properties.json'
-    if ($properties.appId -cne 'velopack.AgentWindows' -or $properties.displayName -cne 'Daemon' -or
+    if ($properties.appId -cne 'velopack.DaemonWindows' -or $properties.displayName -cne 'Daemon' -or
         $properties.iconResource -cne "$taskbarIcon,0" -or
         $properties.relaunchCommand -cne ('"' + (Join-Path $installRoot 'Daemon.exe') + '"')) {
-        throw 'Running window taskbar identity/icon does not match the installed Agent application'
+        throw 'Running window taskbar identity/icon does not match the installed Daemon application'
     }
     [UIntPtr]$result = [UIntPtr]::Zero
     # WM_GETICON ICON_BIG is used for the running application, with documented class fallback.
-    $sent = [AgentSmoke.Native]::SendMessageTimeout($Candidate.Handle, 0x007F, [UIntPtr]::new(1), [IntPtr]::Zero,
-        [AgentSmoke.Native]::SMTO_ABORTIFHUNG, 1000, [ref]$result)
+    $sent = [DaemonSmoke.Native]::SendMessageTimeout($Candidate.Handle, 0x007F, [UIntPtr]::new(1), [IntPtr]::Zero,
+        [DaemonSmoke.Native]::SMTO_ABORTIFHUNG, 1000, [ref]$result)
     if ($sent -eq [IntPtr]::Zero) { throw 'Running window did not answer WM_GETICON' }
     $handle = [IntPtr]::new([long]$result.ToUInt64())
-    if ($handle -eq [IntPtr]::Zero) { $handle = [AgentSmoke.Native]::GetClassLongPtr($Candidate.Handle, -14) }
+    if ($handle -eq [IntPtr]::Zero) { $handle = [DaemonSmoke.Native]::GetClassLongPtr($Candidate.Handle, -14) }
     if ($handle -eq [IntPtr]::Zero) { throw 'Running window has no native application icon' }
     $nativeIcon = [Drawing.Icon]::FromHandle($handle) # borrowed HICON; do not call DestroyIcon
     $actual = $nativeIcon.ToBitmap()
@@ -170,19 +171,19 @@ function Save-TaskbarEvidence($Candidate) {
     $expected = $expectedIcon.ToBitmap()
     try {
         $actual.Save((Join-Path $evidence 'taskbar-native-icon.png'), [Drawing.Imaging.ImageFormat]::Png)
-        if ($actual.Size -ne $expected.Size) { throw 'Running native icon dimensions differ from Agent artwork' }
+        if ($actual.Size -ne $expected.Size) { throw 'Running native icon dimensions differ from Daemon artwork' }
         for ($y = 0; $y -lt $actual.Height; $y++) {
             for ($x = 0; $x -lt $actual.Width; $x++) {
                 if ($actual.GetPixel($x, $y).ToArgb() -ne $expected.GetPixel($x, $y).ToArgb()) {
-                    throw "Running native icon pixels differ from Agent artwork at $x,$y"
+                    throw "Running native icon pixels differ from Daemon artwork at $x,$y"
                 }
             }
         }
     } finally { $expected.Dispose(); $expectedIcon.Dispose(); $actual.Dispose(); $nativeIcon.Dispose() }
-    $taskbar = [AgentSmoke.Native]::FindWindow('Shell_TrayWnd', $null)
-    $rect = [AgentSmoke.Native+RECT]::new()
-    if ($taskbar -eq [IntPtr]::Zero -or -not [AgentSmoke.Native]::IsWindowVisible($taskbar) -or
-        -not [AgentSmoke.Native]::GetWindowRect($taskbar, [ref]$rect)) { throw 'No visible Explorer taskbar for actual taskbar acceptance' }
+    $taskbar = [DaemonSmoke.Native]::FindWindow('Shell_TrayWnd', $null)
+    $rect = [DaemonSmoke.Native+RECT]::new()
+    if ($taskbar -eq [IntPtr]::Zero -or -not [DaemonSmoke.Native]::IsWindowVisible($taskbar) -or
+        -not [DaemonSmoke.Native]::GetWindowRect($taskbar, [ref]$rect)) { throw 'No visible Explorer taskbar for actual taskbar acceptance' }
     $width = $rect.Right - $rect.Left; $height = $rect.Bottom - $rect.Top
     $bounds = [Windows.Forms.SystemInformation]::VirtualScreen
     if ($width -le 0 -or $height -le 0 -or $rect.Left -lt $bounds.Left -or $rect.Top -lt $bounds.Top -or
@@ -205,20 +206,20 @@ function Get-RemainingInstallation {
 }
 function Save-WindowScreenshot($Candidate) {
     # Refuse a background/occluded window: capture pixels from a foreground visible window.
-    $null = [AgentSmoke.Native]::ShowWindow($Candidate.Handle, 3) # maximize to fit the runner display
-    $null = [AgentSmoke.Native]::SetForegroundWindow($Candidate.Handle)
+    $null = [DaemonSmoke.Native]::ShowWindow($Candidate.Handle, 3) # maximize to fit the runner display
+    $null = [DaemonSmoke.Native]::SetForegroundWindow($Candidate.Handle)
     Start-Sleep -Milliseconds 750
-    if ([AgentSmoke.Native]::GetForegroundWindow() -ne $Candidate.Handle) { throw 'Cannot bring Agent window to foreground for screenshot' }
-    $rect = [AgentSmoke.Native+RECT]::new()
+    if ([DaemonSmoke.Native]::GetForegroundWindow() -ne $Candidate.Handle) { throw 'Cannot bring Daemon window to foreground for screenshot' }
+    $rect = [DaemonSmoke.Native+RECT]::new()
     # GetWindowRect includes invisible resize borders outside the display when maximized.
     # DWMWA_EXTENDED_FRAME_BOUNDS (9) gives the actual visible physical-pixel frame.
-    if ([AgentSmoke.Native]::DwmGetWindowAttribute($Candidate.Handle, 9, [ref]$rect, [Runtime.InteropServices.Marshal]::SizeOf($rect)) -ne 0) {
+    if ([DaemonSmoke.Native]::DwmGetWindowAttribute($Candidate.Handle, 9, [ref]$rect, [Runtime.InteropServices.Marshal]::SizeOf($rect)) -ne 0) {
         throw 'Cannot read visible screenshot bounds from DWM'
     }
     $bounds = [Windows.Forms.SystemInformation]::VirtualScreen
     $width = $rect.Right - $rect.Left; $height = $rect.Bottom - $rect.Top
     if ($width -lt 100 -or $height -lt 100 -or $rect.Left -lt $bounds.Left -or $rect.Top -lt $bounds.Top -or
-        $rect.Right -gt $bounds.Right -or $rect.Bottom -gt $bounds.Bottom) { throw 'Agent window has invalid/offscreen capture bounds' }
+        $rect.Right -gt $bounds.Right -or $rect.Bottom -gt $bounds.Bottom) { throw 'Daemon window has invalid/offscreen capture bounds' }
     # Require realized native content, not merely a responsive empty top-level HWND.
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     $automation = [System.Windows.Automation.AutomationElement]::FromHandle($Candidate.Handle)
@@ -256,18 +257,22 @@ try {
     $transcriptStarted = $true
     if (-not $IsWindows) { throw 'Native Windows is required; WSL/Linux is not a desktop acceptance environment' }
     $installer = (Resolve-Path -LiteralPath $InstallerPath).Path
-    if (-not (Test-Path -LiteralPath $installer -PathType Leaf) -or [IO.Path]::GetExtension($installer) -ine '.exe') {
-        throw 'InstallerPath must identify the actual provided Setup.exe file'
+    if (-not (Test-Path -LiteralPath $installer -PathType Leaf) -or
+        [IO.Path]::GetFileName($installer) -cnotmatch '^DaemonWindows-(?<version>0\.1\.[1-9][0-9]*)-win-x64-Setup\.exe$') {
+        throw 'InstallerPath must identify a versioned DaemonWindows Setup.exe'
     }
+    $version = $Matches.version
+    $fullPackage = Join-Path (Split-Path $installer) "DaemonWindows-$version-win-x64-full.nupkg"
+    $expectedPackageHash = (Get-FileHash -LiteralPath $fullPackage -Algorithm SHA256).Hash
     $summary.installer = $installer
     $summary.installerSha256 = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
-    $installRoot = Join-Path ([IO.Path]::GetTempPath()) ('AgentWindows-smoke-' + [guid]::NewGuid().ToString('N'))
+    $installRoot = Join-Path ([IO.Path]::GetTempPath()) ('DaemonWindows-smoke-' + [guid]::NewGuid().ToString('N'))
     $summary.installRoot = $installRoot
-    $appProfile = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'EveryoneSoftware\Agent'
-    if (Test-Path -LiteralPath $registryPath) { throw 'Existing AgentWindows registration: use a disposable account' }
-    if (Test-Path -LiteralPath $appProfile) { throw 'Existing Agent profile: refusing to alter user data' }
-    if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'AgentWindows')) { throw 'Existing default AgentWindows installation' }
-    if (@(Get-StartMenuLinks).Count) { throw 'Existing Start menu shortcut: refusing to overwrite Agent links' }
+    $appProfile = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'EveryoneSoftware\Daemon'
+    if (Test-Path -LiteralPath $registryPath) { throw 'Existing DaemonWindows registration: use a disposable account' }
+    if (Test-Path -LiteralPath $appProfile) { throw 'Existing Daemon profile: refusing to alter user data' }
+    if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'DaemonWindows')) { throw 'Existing default DaemonWindows installation' }
+    if (Test-Path -LiteralPath $expectedShortcut) { throw 'Existing Daemon Start menu shortcut: use a disposable account' }
     if (-not [Environment]::UserInteractive -or (Get-Process -Id $PID).SessionId -eq 0) {
         throw 'An interactive non-session-0 Windows desktop is required (hosted runner capability is not assumed)'
     }
@@ -277,7 +282,7 @@ using System;
 using System.Text;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-namespace AgentSmoke {
+namespace DaemonSmoke {
     public class Window {
         public IntPtr Handle; public string Title; public int Pid;
         public bool Responsive; public int Width; public int Height;
@@ -350,44 +355,48 @@ namespace AgentSmoke {
 }
 '@
     $nativeReady = $true
-    $null = [AgentSmoke.Native]::SetThreadDpiAwarenessContext([IntPtr]::new(-4))
-    $desktop = [AgentSmoke.Native]::OpenInputDesktop(0, $false, 0x0100)
+    $null = [DaemonSmoke.Native]::SetThreadDpiAwarenessContext([IntPtr]::new(-4))
+    $desktop = [DaemonSmoke.Native]::OpenInputDesktop(0, $false, 0x0100)
     if ($desktop -eq [IntPtr]::Zero) { throw 'No accessible input desktop (locked/headless runner)' }
-    try { if (-not [AgentSmoke.Native]::SwitchDesktop($desktop)) { throw 'Input desktop is not usable/unlocked' } }
-    finally { $null = [AgentSmoke.Native]::CloseDesktop($desktop) }
+    try { if (-not [DaemonSmoke.Native]::SwitchDesktop($desktop)) { throw 'Input desktop is not usable/unlocked' } }
+    finally { $null = [DaemonSmoke.Native]::CloseDesktop($desktop) }
     Write-Json @{ machine = $env:COMPUTERNAME; userInteractive = [Environment]::UserInteractive
         sessionId = (Get-Process -Id $PID).SessionId; os = [Environment]::OSVersion.VersionString
         powershell = $PSVersionTable.PSVersion.ToString(); runnerImage = $env:ImageOS } 'environment.json'
 
     $mutationStarted = $true # cleanup even when Setup fails or times out partway through
     Invoke-BoundedProcess $installer @('--silent', '--installto', $installRoot, '--log', (Join-Path $evidence 'install.log')) 'install'
-    $appExe = Join-Path $installRoot 'current\Agent.exe'
+    $appExe = Join-Path $installRoot 'current\Daemon.exe'
     $updateExe = Join-Path $installRoot 'Update.exe'
-    foreach ($relative in @('Update.exe', 'Daemon.exe', 'current\Agent.exe', 'current\Agent.dll', 'current\Agent.runtimeconfig.json',
+    foreach ($relative in @('Update.exe', 'Daemon.exe', 'current\Daemon.exe', 'current\Daemon.dll', 'current\Daemon.Core.dll', 'current\Daemon.runtimeconfig.json',
         'current\Microsoft.UI.Xaml.dll', 'current\Microsoft.WindowsAppRuntime.dll', 'current\coreclr.dll', 'current\hostfxr.dll', 'current\resources.pri')) {
         $file = Get-Item -LiteralPath (Join-Path $installRoot $relative)
         if ($file.Length -le 0) { throw "Empty installed file: $relative" }
     }
+    $cachedPackage = Join-Path $installRoot "packages\DaemonWindows-$version-full.nupkg"
+    $actualPackageHash = (Get-FileHash -LiteralPath $cachedPackage -Algorithm SHA256).Hash
+    Write-Json @{ package = $fullPackage; expectedSha256 = $expectedPackageHash; installedSha256 = $actualPackageHash } 'package.json'
+    if ($actualPackageHash -cne $expectedPackageHash) { throw 'Setup installed a different full package' }
     Write-Json @(Get-ChildItem -LiteralPath $installRoot -Recurse -File | Select-Object FullName, Length) 'installed-files.json'
-    if (-not (Test-Path -LiteralPath $registryPath)) { throw 'Installer did not register AgentWindows' }
+    if (-not (Test-Path -LiteralPath $registryPath)) { throw 'Installer did not register DaemonWindows' }
     $registration = Get-ItemProperty -LiteralPath $registryPath
-    if ($registration.DisplayName -cne 'Daemon') { throw 'Installer did not register the Daemon display name' }
+    if ($registration.DisplayName -cne 'Daemon' -or $registration.DisplayVersion -cne $version) { throw 'Installer registered a different Daemon display name/version' }
     if ($registration.InstallLocation.TrimEnd('\') -ine $installRoot.TrimEnd('\')) { throw 'Installer registered a different install location' }
     # Registry provider metadata includes recursive PSDrive/PSProvider object graphs.
     # Serializing that live object can hang despite the bounded installer process.
     Write-Json ($registration | Select-Object DisplayName, DisplayVersion, InstallLocation, UninstallString) 'registration.json'
     $links = @(Get-StartMenuLinks)
     Write-Json $links 'installed-shortcuts.json'
-    if (-not @($links | Where-Object { [IO.Path]::GetFileNameWithoutExtension($_.path) -ceq 'Daemon' -and $_.target -ieq $appExe }).Count) {
-        throw 'No installed Daemon Start menu shortcut targets the isolated installation'
+    if ($links.Count -ne 1 -or $links[0].path -ine $expectedShortcut -or $links[0].target -ine $appExe) {
+        throw 'Expected exactly one vendor-scoped Daemon Start menu shortcut targeting the isolated installation'
     }
     $summary.installVerified = $true
-    $previousDiagnostics = $env:AGENT_STARTUP_DIAGNOSTICS
+    $previousDiagnostics = $env:DAEMON_STARTUP_DIAGNOSTICS
     try {
-        $env:AGENT_STARTUP_DIAGNOSTICS = $evidence
+        $env:DAEMON_STARTUP_DIAGNOSTICS = $evidence
         $app = Start-Process -FilePath $appExe -WorkingDirectory (Split-Path $appExe) -PassThru `
             -RedirectStandardOutput (Join-Path $evidence 'app-stdout.txt') -RedirectStandardError (Join-Path $evidence 'app-stderr.txt')
-    } finally { $env:AGENT_STARTUP_DIAGNOSTICS = $previousDiagnostics }
+    } finally { $env:DAEMON_STARTUP_DIAGNOSTICS = $previousDiagnostics }
     $appPid = $app.Id
     $deadline = [DateTime]::UtcNow.AddSeconds($WindowTimeoutSeconds)
     $stableSamples = 0
@@ -399,9 +408,9 @@ namespace AgentSmoke {
             $app.Refresh()
             $exitCode = if ($app.HasExited) { $app.ExitCode } else { $null }
             Write-Json @{ pid = $appPid; hasExited = $app.HasExited; exitCode = $exitCode; executable = $appExe } 'app-exit.json'
-            throw "Installed Agent.exe unavailable before responsive-window acceptance (exit code: $exitCode)"
+            throw "Installed Daemon.exe unavailable before responsive-window acceptance (exit code: $exitCode)"
         }
-        $candidates = @([AgentSmoke.Native]::Find($appPid))
+        $candidates = @([DaemonSmoke.Native]::Find($appPid))
         $candidate = $null
         foreach ($item in $candidates) {
             $title = $item.Title
@@ -424,14 +433,14 @@ namespace AgentSmoke {
     Save-TaskbarEvidence $window
     $summary.screenshotSha256 = (Get-FileHash -LiteralPath (Join-Path $evidence 'window.png') -Algorithm SHA256).Hash
     # Re-probe after capture, not just a window that once existed.
-    if (-not @([AgentSmoke.Native]::Find($appPid) | Where-Object { $_.Handle -eq $window.Handle -and $_.Responsive }).Count) {
-        throw 'Agent window stopped responding during screenshot capture'
+    if (-not @([DaemonSmoke.Native]::Find($appPid) | Where-Object { $_.Handle -eq $window.Handle -and $_.Responsive }).Count) {
+        throw 'Daemon window stopped responding during screenshot capture'
     }
     $summary.windowVerified = $true
-    $null = [AgentSmoke.Native]::PostMessage($window.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
+    $null = [DaemonSmoke.Native]::PostMessage($window.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
     $closeDeadline = [DateTime]::UtcNow.AddSeconds(15)
     while (@(Get-OwnedProcesses).Count -and [DateTime]::UtcNow -lt $closeDeadline) { Start-Sleep -Milliseconds 250 }
-    if (@(Get-OwnedProcesses).Count) { throw 'Agent did not exit after WM_CLOSE (forced termination is cleanup only)' }
+    if (@(Get-OwnedProcesses).Count) { throw 'Daemon did not exit after WM_CLOSE (forced termination is cleanup only)' }
     Invoke-BoundedProcess $updateExe @('--uninstall', '--silent', '--log', (Join-Path $evidence 'uninstall.log')) 'uninstall'
     $removeDeadline = [DateTime]::UtcNow.AddSeconds($RemovalTimeoutSeconds)
     do {

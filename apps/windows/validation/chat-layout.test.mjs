@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const app = new URL('../Agent.App/', import.meta.url);
+const app = new URL('../Daemon.App/', import.meta.url);
 const shell = fs.readFileSync(new URL('Shell.xaml', app), 'utf8');
 const layout = fs.readFileSync(new URL('MainWindow.ChatLayout.cs', app), 'utf8');
 const main = fs.readFileSync(new URL('MainWindow.cs', app), 'utf8');

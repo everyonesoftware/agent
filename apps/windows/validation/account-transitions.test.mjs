@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-const app=new URL('../Agent.App/',import.meta.url);
+const app=new URL('../Daemon.App/',import.meta.url);
 const main=fs.readFileSync(new URL('MainWindow.cs',app),'utf8');
 const settings=fs.readFileSync(new URL('MainWindow.Settings.cs',app),'utf8');
 function body(source,name){const start=source.indexOf(` ${name}(`);assert.ok(start>=0,name);const open=source.indexOf('{',start);let depth=1,end=open+1;for(;depth&&end<source.length;end++){if(source[end]==='{')depth++;if(source[end]==='}')depth--;}return source.slice(open+1,end-1);}

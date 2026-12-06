@@ -4,7 +4,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 $Version = '0.1.123'
-[xml]$shell = Get-Content -LiteralPath (Join-Path $root 'apps/windows/Agent.App/Shell.xaml') -Raw
+[xml]$shell = Get-Content -LiteralPath (Join-Path $root 'apps/windows/Daemon.App/Shell.xaml') -Raw
 $controls = @{}
 foreach ($element in $shell.SelectNodes('//*')) {
     $name = $element.GetAttribute('Name','http://schemas.microsoft.com/winfx/2006/xaml')
@@ -13,7 +13,7 @@ foreach ($element in $shell.SelectNodes('//*')) {
         $controls[$name] = $element.LocalName
     }
 }
-foreach ($source in Get-ChildItem -LiteralPath (Join-Path $root 'apps/windows/Agent.App') -Filter 'MainWindow*.cs') {
+foreach ($source in Get-ChildItem -LiteralPath (Join-Path $root 'apps/windows/Daemon.App') -Filter 'MainWindow*.cs') {
     foreach ($lookup in [regex]::Matches((Get-Content -LiteralPath $source.FullName -Raw),'C<(?<type>\w+)>\("(?<name>\w+)"\)')) {
         $name = $lookup.Groups['name'].Value; $type = $lookup.Groups['type'].Value
         if (-not $controls.ContainsKey($name) -or $controls[$name] -cne $type) { throw "Missing/mistyped native XAML control: $name ($type)" }
@@ -62,20 +62,20 @@ function Must-Reject([scriptblock]$Action,[string]$Label) {
     if (-not $rejected) { throw "Validator accepted $Label" }
     Write-Output "PASS reject $Label"
 }
-$base = Join-Path ([IO.Path]::GetTempPath()) ('Agent-pack-contract-' + [guid]::NewGuid().ToString('N'))
+$base = Join-Path ([IO.Path]::GetTempPath()) ('Daemon-pack-contract-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $base
 try {
     $taskbarPublish = Join-Path $base 'taskbar-publish'
     $taskbarAssets = Join-Path $taskbarPublish 'Assets'; $null = New-Item -ItemType Directory -Path $taskbarAssets
-    $originalIcon = Join-Path $taskbarAssets 'Agent.ico'
-    Copy-Item -LiteralPath (Join-Path $root 'apps/windows/Agent.App/Assets/Agent.ico') -Destination $originalIcon
+    $originalIcon = Join-Path $taskbarAssets 'Daemon.ico'
+    Copy-Item -LiteralPath (Join-Path $root 'apps/windows/Daemon.App/Assets/Daemon.ico') -Destination $originalIcon
     $iconHash = (Get-FileHash -LiteralPath $originalIcon -Algorithm SHA256).Hash.ToLowerInvariant()
-    $uniqueIcon = Join-Path $taskbarAssets "Agent-$iconHash.ico"
+    $uniqueIcon = Join-Path $taskbarAssets "Daemon-$iconHash.ico"
     Copy-Item -LiteralPath $originalIcon -Destination $uniqueIcon
     Assert-TaskbarIcon $taskbarPublish
     Write-Output 'PASS exact content-addressed taskbar icon bytes'
-    $sourceAssets = Join-Path $root 'apps/windows/Agent.App/Assets'
-    Copy-Item -LiteralPath (Join-Path $sourceAssets 'Agent.png') -Destination $taskbarAssets
+    $sourceAssets = Join-Path $root 'apps/windows/Daemon.App/Assets'
+    Copy-Item -LiteralPath (Join-Path $sourceAssets 'Daemon.png') -Destination $taskbarAssets
     Copy-Item -LiteralPath (Join-Path $sourceAssets 'Daemon') -Destination $taskbarAssets -Recurse
     Assert-DaemonArtwork $taskbarPublish $sourceAssets -StageAliases
     Assert-DaemonArtwork $taskbarPublish $sourceAssets
@@ -93,26 +93,32 @@ try {
     Copy-Item -LiteralPath $originalIcon -Destination $uniqueIcon -Force
     Assert-TaskbarIcon $taskbarPublish
     $publish = Join-Path $base 'publish'; $null = New-Item -ItemType Directory -Path $publish
-    [IO.File]::WriteAllText((Join-Path $publish 'Agent.dll'),'explicit test payload bytes')
-    $package = Join-Path $base "AgentWindows-$Version-win-x64-full.nupkg"
+    [IO.File]::WriteAllText((Join-Path $publish 'Daemon.dll'),'explicit test payload bytes')
+    $package = Join-Path $base "DaemonWindows-$Version-win-x64-full.nupkg"
     $zip = [IO.Compression.ZipFile]::Open($package,[IO.Compression.ZipArchiveMode]::Create)
     try {
-        $entry = $zip.CreateEntry('AgentWindows.nuspec'); $writer = [IO.StreamWriter]::new($entry.Open())
-        try { $writer.Write("<package><metadata><id>AgentWindows</id><version>$Version</version></metadata></package>") } finally { $writer.Dispose() }
-        $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $publish 'Agent.dll'),'lib/app/Agent.dll')
+        $entry = $zip.CreateEntry('DaemonWindows.nuspec'); $writer = [IO.StreamWriter]::new($entry.Open())
+        try { $writer.Write("<package><metadata><id>DaemonWindows</id><version>$Version</version><title>Daemon</title><mainExe>Daemon.exe</mainExe><channel>win-x64</channel><rid>win-x64</rid><shortcutLocations>StartMenu</shortcutLocations><shortcutAumid>velopack.DaemonWindows</shortcutAumid></metadata></package>") } finally { $writer.Dispose() }
+        $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $publish 'Daemon.dll'),'lib/app/Daemon.dll')
+        $null = $zip.CreateEntry('lib/app/Daemon_ExecutionStub.exe')
     } finally { $zip.Dispose() }
     Assert-Package $package $publish
     Write-Output 'PASS exact published package bytes'
     $artifact = Artifact $package
     $feed = Join-Path $base 'releases.win-x64.json'
-    $asset = @{ PackageId='AgentWindows'; Version=$Version; Type='Full'; FileName=$artifact.name; Size=$artifact.size; SHA256=$artifact.sha256 }
+    $asset = @{ PackageId='DaemonWindows'; Version=$Version; Type='Full'; FileName=$artifact.name; Size=$artifact.size; SHA256=$artifact.sha256 }
     function Save-Feed { @{Assets=@($asset)} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $feed }
     Save-Feed; Assert-Feed $feed $package
     Write-Output 'PASS exact feed package identity and SHA256'
     $asset.Version='0.1.122'; Save-Feed; Must-Reject { Assert-Feed $feed $package } 'wrong feed version'
     $asset.Version=$Version; $asset.SHA256=('0'*64); Save-Feed; Must-Reject { Assert-Feed $feed $package } 'wrong feed digest'
     $asset.SHA256=$artifact.sha256; $asset.PackageId='OtherApp'; Save-Feed; Must-Reject { Assert-Feed $feed $package } 'wrong package identity'
-    [IO.File]::WriteAllText((Join-Path $publish 'Agent.dll'),'same length different bytes')
+    $zip = [IO.Compression.ZipFile]::Open($package,[IO.Compression.ZipArchiveMode]::Update)
+    try { $null=$zip.CreateEntry('lib/app/Agent.exe') } finally { $zip.Dispose() }
+    Must-Reject { Assert-Package $package $publish } 'legacy executable in Daemon package'
+    $zip = [IO.Compression.ZipFile]::Open($package,[IO.Compression.ZipArchiveMode]::Update)
+    try { $zip.GetEntry('lib/app/Agent.exe').Delete() } finally { $zip.Dispose() }
+    [IO.File]::WriteAllText((Join-Path $publish 'Daemon.dll'),'same length different bytes')
     Must-Reject { Assert-Package $package $publish } 'changed packaged payload bytes'
     $zip = [IO.Compression.ZipFile]::Open($package,[IO.Compression.ZipArchiveMode]::Update)
     try { $null=$zip.CreateEntry('../escape') } finally { $zip.Dispose() }

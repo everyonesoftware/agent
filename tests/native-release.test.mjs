@@ -8,24 +8,26 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 const commit='a'.repeat(40), hash=b=>createHash('sha256').update(b).digest('hex');
 export function androidFixture(count=7) {
-  const apk=Buffer.from('signed APK fixture'), name='Agent-android.apk';
-  const manifest={schemaVersion:1,platform:'android',versionName:`0.1.${count}`,versionCode:count,commit,apk:{name,size:apk.length,sha256:hash(apk)},signingCertificateSha256:'690987d5e9611640779257247f97de327831a01c4cf771ddf4f57dff5da8a5c0'};
-  return new Map([[name,apk],[name+'.sha256',Buffer.from(`${hash(apk)}  ${name}\n`)],['agent-android-release.json',Buffer.from(JSON.stringify(manifest))]]);
+  const apk=Buffer.from('signed APK fixture'), name='Daemon-android.apk';
+  const downloadApk=`Daemon-android-0.1.${count}.apk`;
+  const manifest={schemaVersion:1,platform:'android',applicationId:'com.everyonesoftware.daemon',versionName:`0.1.${count}`,versionCode:count,commit,apk:{name,size:apk.length,sha256:hash(apk)},downloadApk,signingCertificateSha256:'690987d5e9611640779257247f97de327831a01c4cf771ddf4f57dff5da8a5c0'};
+  const assets=[name,downloadApk].flatMap(n=>[[n,apk],[n+'.sha256',Buffer.from(`${hash(apk)}  ${n}\n`)]]);
+  return new Map([...assets,['daemon-android-release.json',Buffer.from(JSON.stringify(manifest))]]);
 }
 test('full Android inventory verifies exact source/version/hash/checksum and rejects byte tampering',()=>{
   const files=androidFixture(); const m=verifyPlatform('android',files,{commit,count:7});
   assert.equal(m.versionCode,7);
-  const wrongSigner=androidFixture(),wrongManifest=JSON.parse(wrongSigner.get('agent-android-release.json'));wrongManifest.signingCertificateSha256='f'.repeat(64);wrongSigner.set('agent-android-release.json',Buffer.from(JSON.stringify(wrongManifest)));
+  const wrongSigner=androidFixture(),wrongManifest=JSON.parse(wrongSigner.get('daemon-android-release.json'));wrongManifest.signingCertificateSha256='f'.repeat(64);wrongSigner.set('daemon-android-release.json',Buffer.from(JSON.stringify(wrongManifest)));
   assert.throws(()=>verifyPlatform('android',wrongSigner),/certificate/);
   assert.throws(()=>verifyPlatform('android',files,{commit:'c'.repeat(40),count:7}),/source/);
-  files.set('Agent-android.apk',Buffer.from('tampered'));
+  files.set('Daemon-android.apk',Buffer.from('tampered'));
   assert.throws(()=>verifyPlatform('android',files,{commit,count:7}),/bytes/);
 });
 function windowsFixture({commit,count}) {
   const installer=Buffer.from('EXE fixture'), pkg=Buffer.from('full package fixture');
-  const version=`0.1.${count}`,name=`AgentWindows-${version}-win-x64-full.nupkg`;
-  const manifest={schemaVersion:1,platform:'windows',version,versionCode:count,commit,installer:{name:'AgentWindows-win-x64-Setup.exe',size:installer.length,sha256:hash(installer)},package:{name,size:pkg.length,sha256:hash(pkg)}};
-  return new Map([[manifest.installer.name,installer],[manifest.installer.name+'.sha256',Buffer.from(`${hash(installer)}  ${manifest.installer.name}\n`)], [name,pkg],['agent-windows-release.json',Buffer.from(JSON.stringify(manifest))],['releases.win-x64.json',Buffer.from(JSON.stringify({Assets:[{PackageId:'AgentWindows',Version:version,Type:'Full',FileName:name,Size:pkg.length,SHA256:hash(pkg)}]}))]]);
+  const version=`0.1.${count}`,name=`DaemonWindows-${version}-win-x64-full.nupkg`;
+  const manifest={schemaVersion:1,platform:'windows',version,versionCode:count,commit,installer:{name:`DaemonWindows-${version}-win-x64-Setup.exe`,size:installer.length,sha256:hash(installer)},package:{name,size:pkg.length,sha256:hash(pkg)}};
+  return new Map([[manifest.installer.name,installer],[manifest.installer.name+'.sha256',Buffer.from(`${hash(installer)}  ${manifest.installer.name}\n`)], [name,pkg],['daemon-windows-release.json',Buffer.from(JSON.stringify(manifest))],['releases.win-x64.json',Buffer.from(JSON.stringify({Assets:[{PackageId:'DaemonWindows',Version:version,Type:'Full',FileName:name,Size:pkg.length,SHA256:hash(pkg)}]}))]]);
 }
 test('Windows feed must contain the exact full package and matching hashes, not an EXE-only publication',()=>{
   const files=windowsFixture({commit,count:7});
@@ -35,53 +37,50 @@ test('Windows feed must contain the exact full package and matching hashes, not 
 });
 function remoteFixture() {
   const files=androidFixture();
-  const release={id:1,tag_name:'v0.1.7',name:'Agent 0.1.7',target_commitish:commit,draft:false,prerelease:false,body:'Real notes',assets:[...files].map(([name,data],i)=>({id:i+1,name,size:data.length,state:'uploaded',browser_download_url:`https://github.com/test/agent/releases/download/v0.1.7/${name}`}))};
-  return {files,release,remote:{repository:'test/agent',list:()=>[release],assets:r=>r.assets,bytes:a=>files.get(a.name),tag:()=>commit}};
+  const release={id:1,tag_name:'v0.1.7',name:'Daemon 0.1.7',target_commitish:commit,draft:false,prerelease:false,body:'Real notes',assets:[...files].map(([name,data],i)=>({id:i+1,name,size:data.length,state:'uploaded',browser_download_url:`https://github.com/test/daemon/releases/download/v0.1.7/${name}`}))};
+  return {files,release,remote:{repository:'test/daemon',list:()=>[release],assets:r=>r.assets,bytes:a=>files.get(a.name),tag:()=>commit}};
 }
 test('discovery downloads bytes, resolves real tags and retains original URL; invalid highest candidate fails closed',()=>{
   const {files,remote}=remoteFixture();
-  assert.equal(discover(remote).android.url,'https://github.com/test/agent/releases/download/v0.1.7/Agent-android.apk');
-  files.set('Agent-android.apk',Buffer.from('bad'));
+  assert.equal(discover(remote).android.url,'https://github.com/test/daemon/releases/download/v0.1.7/Daemon-android-0.1.7.apk');
+  files.set('Daemon-android.apk',Buffer.from('bad'));
   assert.throws(()=>discover(remote),/bytes/);
 });
 test('versioned Android downloads preserve the installed updater alias and require matching bytes',()=>{
   const {files,release,remote}=remoteFixture();
-  const name='Agent-android-0.1.7.apk', legacy='Agent-android.apk', metadata='agent-android-release.json';
+  const name='Daemon-android-0.1.7.apk', legacy='Daemon-android.apk', metadata='daemon-android-release.json';
   const apk=files.get(legacy);
   files.set(name,apk);
   files.set(name+'.sha256',Buffer.from(`${hash(apk)}  ${name}\n`));
   files.set(metadata,Buffer.from(JSON.stringify({...JSON.parse(files.get(metadata)),downloadApk:name})));
-  release.assets=[...files].map(([name,data],i)=>({id:i+1,name,size:data.length,state:'uploaded',browser_download_url:`https://github.com/test/agent/releases/download/v0.1.7/${name}`}));
+  release.assets=[...files].map(([name,data],i)=>({id:i+1,name,size:data.length,state:'uploaded',browser_download_url:`https://github.com/test/daemon/releases/download/v0.1.7/${name}`}));
   const info=discover(remote).android;
   assert.equal(info.manifest.apk.name,legacy);
-  assert.equal(info.url,`https://github.com/test/agent/releases/download/v0.1.7/${name}`);
+  assert.equal(info.url,`https://github.com/test/daemon/releases/download/v0.1.7/${name}`);
   assert.equal(info.checksum,info.url+'.sha256');
   files.set(name,Buffer.alloc(apk.length));
   assert.throws(()=>discover(remote),/Artifact bytes mismatch/);
   release.assets=release.assets.filter(asset=>asset.name!==name);
   assert.throws(()=>discover(remote),/Incomplete\/invalid publication asset/);
 });
-test('Windows discovery accepts a versioned installer without a fixed-name alias',()=>{
+test('Windows discovery accepts only the exact versioned installer',()=>{
   const {release,remote}=remoteFixture();
   const files=windowsFixture({commit,count:7});
-  const legacy='AgentWindows-win-x64-Setup.exe', name='AgentWindows-0.1.7-win-x64-Setup.exe', metadata='agent-windows-release.json';
-  const setup=files.get(legacy), manifest=JSON.parse(files.get(metadata));
-  files.delete(legacy); files.delete(legacy+'.sha256');
-  files.set(name,setup); files.set(name+'.sha256',Buffer.from(`${hash(setup)}  ${name}\n`));
-  files.set(metadata,Buffer.from(JSON.stringify({...manifest,installer:{...manifest.installer,name}})));
-  release.assets=[...files].map(([name,data],i)=>({id:i+1,name,size:data.length,state:'uploaded',browser_download_url:`https://github.com/test/agent/releases/download/v0.1.7/${name}`}));
+  const name='DaemonWindows-0.1.7-win-x64-Setup.exe', metadata='daemon-windows-release.json';
+  const manifest=JSON.parse(files.get(metadata));
+  release.assets=[...files].map(([name,data],i)=>({id:i+1,name,size:data.length,state:'uploaded',browser_download_url:`https://github.com/test/daemon/releases/download/v0.1.7/${name}`}));
   remote.bytes=a=>files.get(a.name);
-  assert.equal(discover(remote).windows.url,`https://github.com/test/agent/releases/download/v0.1.7/${name}`);
-  files.set(metadata,Buffer.from(JSON.stringify({...manifest,installer:{...manifest.installer,name:'AgentWindows-0.1.9-win-x64-Setup.exe'}})));
+  assert.equal(discover(remote).windows.url,`https://github.com/test/daemon/releases/download/v0.1.7/${name}`);
+  files.set(metadata,Buffer.from(JSON.stringify({...manifest,installer:{...manifest.installer,name:'DaemonWindows-0.1.9-win-x64-Setup.exe'}})));
   release.assets.find(a=>a.name===metadata).size=files.get(metadata).length;
   assert.throws(()=>discover(remote),/Invalid artifact metadata/);
 });
 for(const [platform,assets] of [
-  ['android',['Agent-android.apk']],
-  ['android',['Agent-android-0.1.8.apk']],
-  ['windows',['AgentWindows-win-x64-Setup.exe']],
+  ['android',['Daemon-android.apk']],
+  ['android',['Daemon-android-0.1.8.apk']],
+  ['windows',['DaemonWindows-win-x64-Setup.exe']],
   ['windows',['releases.win-x64.json']],
-  ['windows',['AgentWindows-0.1.8-win-x64-full.nupkg']],
+  ['windows',['DaemonWindows-0.1.8-win-x64-full.nupkg']],
 ]) test(`discovery rejects newer ${platform} ${assets[0]} without its manifest instead of retaining an older baseline`,()=>{
   const {release,remote}=remoteFixture();
   const newer={...release,id:2,tag_name:'v0.1.8',assets:assets.map((name,i)=>({id:100+i,name}))};
@@ -89,15 +88,15 @@ for(const [platform,assets] of [
   assert.throws(()=>discover(remote),/Incomplete\/invalid publication asset/);
 });
 for(const [platform,fixture,installer] of [
-  ['android',androidFixture,'Agent-android-0.1.7.apk'],
-  ['windows',()=>windowsFixture({commit,count:7}),'AgentWindows-0.1.7-win-x64-Setup.exe'],
-]) for(const name of [installer,installer+'.sha256',installer.replace('0.1.7','0.1.6')]) {
-  test(`legacy ${platform} discovery rejects the undeclared ${name}`,()=>{
+  ['android',androidFixture,'Daemon-android-0.1.8.apk'],
+  ['windows',()=>windowsFixture({commit,count:7}),'DaemonWindows-0.1.8-win-x64-Setup.exe'],
+]) for(const name of [installer,installer+'.sha256',installer.replace('0.1.8','0.1.6')]) {
+  test(`${platform} discovery rejects the undeclared ${name}`,()=>{
     const {release,remote}=remoteFixture(), files=fixture();
     files.set(name,Buffer.from('unexpected versioned asset'));
-    release.assets=[...files].map(([name,data],i)=>({id:i+1,name,size:data.length,state:'uploaded',browser_download_url:`https://github.com/test/agent/releases/download/v0.1.7/${name}`}));
+    release.assets=[...files].map(([name,data],i)=>({id:i+1,name,size:data.length,state:'uploaded',browser_download_url:`https://github.com/test/daemon/releases/download/v0.1.7/${name}`}));
     remote.bytes=a=>files.get(a.name);
-    assert.throws(()=>discover(remote),/Untracked versioned/);
+    assert.throws(()=>discover(remote),/Untracked publication/);
   });
 }
 test('discovery retains the original platform publication when newer releases have no platform assets',()=>{
@@ -112,7 +111,7 @@ test('publication is idempotent only for identical existing bytes and never clob
   const item={platform:'android',files,manifest:verifyPlatform('android',files)};
   assert.equal(publishInventory(remote,{commit,count:7,items:[item],notes:'notes'}).tag_name,'v0.1.7');
   assert.equal(uploads,0);
-  remote.bytes=a=>a.name==='Agent-android.apk'?Buffer.from('conflicting'):files.get(a.name);
+  remote.bytes=a=>a.name==='Daemon-android.apk'?Buffer.from('conflicting'):files.get(a.name);
   assert.throws(()=>publishInventory(remote,{commit,count:7,items:[item],notes:'notes'}),/conflict/);
   assert.equal(uploads,0);
 });
@@ -132,8 +131,8 @@ test('Git version requires full clean history, including no untracked source',()
  try{git('init','-q');writeFileSync(join(dir,'source'),'one');git('add','.');git('-c','user.name=Test','-c','user.email=test@example.test','commit','-qm','first');assert.deepEqual(source(dir),{commit:git('rev-parse','HEAD'),count:1,version:'0.1.1'});writeFileSync(join(dir,'untracked'),'two');assert.throws(()=>source(dir),/Uncommitted/);}finally{rmSync(dir,{recursive:true,force:true});}
 });
 test('GitHub command fixture uploads without clobber and paginates reads',()=>{
- const calls=[],remote=client('test/agent',{run:(command,args,input,encoding)=>{calls.push({command,args,input,encoding});if(args[0]==='release')return '';return args.includes('--slurp')?'[[]]':'{}';}});
- assert.deepEqual(remote.list(),[]);remote.upload({tag_name:'v0.1.7'},'Agent-android.apk',Buffer.from('fixture'));
+ const calls=[],remote=client('test/daemon',{run:(command,args,input,encoding)=>{calls.push({command,args,input,encoding});if(args[0]==='release')return '';return args.includes('--slurp')?'[[]]':'{}';}});
+ assert.deepEqual(remote.list(),[]);remote.upload({tag_name:'v0.1.7'},'Daemon-android.apk',Buffer.from('fixture'));
  assert.ok(calls[0].args.includes('--paginate'));assert.ok(calls[0].args.includes('--slurp'));
  assert.equal(calls[1].command,'gh');assert.deepEqual(calls[1].args.slice(0,3),['release','upload','v0.1.7']);assert.ok(!calls[1].args.includes('--clobber'));
 });
@@ -149,12 +148,12 @@ function publicationFixture(t) {
   };
   const releases=[], data=new Map(), reads=[];
   let nextId=1;
-  const remote={repository:'test/agent',list:()=>releases,assets:r=>r.assets,tag:tag=>releases.find(r=>r.tag_name===tag).target_commitish,
+  const remote={repository:'test/daemon',list:()=>releases,assets:r=>r.assets,tag:tag=>{const r=releases.find(r=>r.tag_name===tag);if(!r||r.draft)throw new Error('HTTP 404');return r.target_commitish;},
     bytes:a=>{reads.push(a.id);return data.get(a.id);},get:id=>releases.find(r=>r.id===id),
     create:r=>{const release={...r,id:nextId++,assets:[]};releases.push(release);return release;},
     edit:(id,patch)=>Object.assign(remote.get(id),patch),
     upload:(r,name,bytes)=>{
-      const asset={id:nextId++,name,size:bytes.length,state:'uploaded',browser_download_url:`https://github.com/test/agent/releases/download/${r.tag_name}/${name}`};
+      const asset={id:nextId++,name,size:bytes.length,state:'uploaded',browser_download_url:`https://github.com/test/daemon/releases/download/${r.tag_name}/${name}`};
       r.assets.push(asset);data.set(asset.id,Buffer.from(bytes));
     }};
   const publish=(files=windowsFixture(source(root)))=>{
@@ -164,7 +163,7 @@ function publicationFixture(t) {
   return {root,git,add,remote,data,reads,publish};
 }
 
-const windowsManifest='agent-windows-release.json';
+const windowsManifest='daemon-windows-release.json';
 test('published Windows details preserve the first message line without folding continuation text',t=>{
   const {add,data,publish}=publicationFixture(t);
   const sha=add('apps/windows/main.cs','[verified] feat(windows): First line  \ncontinuation not part of the subject\n\nBody\n');
@@ -172,7 +171,7 @@ test('published Windows details preserve the first message line without folding 
   const embedded=JSON.parse(data.get(release.assets.find(a=>a.name===windowsManifest).id)).changelog;
   assert.deepEqual(embedded.commits,[{sha,parents:[],subject:'[verified] feat(windows): First line  '}]);
   assert.deepEqual(embedded.improvements,[{commit:sha,text:'First line'}]);
-  const legacy=JSON.parse(data.get(release.assets.find(a=>a.name==='agent-windows-changelog.json').id));
+  const legacy=JSON.parse(data.get(release.assets.find(a=>a.name==='daemon-windows-changelog.json').id));
   assert.equal(legacy.commits[0].subject,'[verified] feat(windows): First line continuation not part of the subject');
 });
 
@@ -215,7 +214,7 @@ test('Windows embedded summaries omit proven web-only changes but keep shared ch
   assert.deepEqual(embedded.fixes,[{commit:shared,text:'Keep API and web client in sync'}]);
   assert.deepEqual(embedded.improvements,[{commit:windows,text:'Add keyboard navigation'}]);
   assert.deepEqual(embedded.commits.map(c=>c.sha),[...webOnly,scoped,...other,shared,windows]);
-  const legacy=JSON.parse(data.get(release.assets.find(a=>a.name==='agent-windows-changelog.json').id));
+  const legacy=JSON.parse(data.get(release.assets.find(a=>a.name==='daemon-windows-changelog.json').id));
   assert.ok(webOnly.every(sha=>legacy.commits.find(c=>c.commit===sha).relevant),'standalone notes keep legacy relevance');
 });
 
@@ -251,7 +250,7 @@ test('published Windows manifest carries complete topo-ordered Git history acros
   assert.equal(embedded.commits.find(c=>c.sha===mainSha).subject,'[verified] fix(windows): Fix main window');
   assert.deepEqual(embedded.fixes,[{commit:mainSha,text:'Fix main window'}]);
   assert.deepEqual(embedded.improvements.map(e=>e.text).sort(),['Add shared behavior','Merge feature','start Agent']);
-  const standalone=JSON.parse(data.get(release.assets.find(a=>a.name==='agent-windows-changelog.json').id));
+  const standalone=JSON.parse(data.get(release.assets.find(a=>a.name==='daemon-windows-changelog.json').id));
   assert.equal(standalone.from,mainSha);assert.equal(standalone.to,offered.commit);
   assert.deepEqual(data.get(legacy.assets.find(a=>a.name===windowsManifest).id),initialFiles.get(windowsManifest));
   assert.strictEqual(data.get(skipped.assets.find(a=>a.name===windowsManifest).id),skippedManifest);

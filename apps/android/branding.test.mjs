@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 
 const read = path => readFileSync(new URL(path,import.meta.url),'utf8');
-const main = 'app/src/main/java/com/everyonesoftware/agent/';
+const main = 'app/src/main/java/com/everyonesoftware/daemon/';
 const expected = [
  ['fox','Red fox','FoxLauncher'], ['marten','Pine marten','MartenLauncher'],
  ['hare','Arctic hare','HareLauncher'], ['snow-leopard','Snow leopard','SnowLeopardLauncher'],

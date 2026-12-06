@@ -18,7 +18,11 @@ Unchanged platforms are not rebuilt, copied, or relabeled for newer project rele
 
 A private, self-hosted chatbot for a small household, formerly Agent. Each person creates a local Daemon account, connects their own ChatGPT account, and gets separate saved conversations. User accounts, sessions, and conversation histories are stored in a local SQLite database; no hosted identity or database service is used.
 
-Red fox is the default look. **Settings → Appearance** (**Themes** on Android) also offers Pine marten, Arctic hare, Snow leopard, Mottled cat, and Barn owl. The app stores the choice on the device or browser, separate from account data. Existing installations keep the same package identifiers, update feeds, and container address.
+Red fox is the default look. **Settings → Appearance** (**Themes** on Android) also offers Pine marten, Arctic hare, Snow leopard, Mottled cat, and Barn owl. The app stores the choice on the device or browser, separate from account data.
+
+**Moving from Agent:** Daemon is a new native installation (`com.everyonesoftware.daemon` on Android; `DaemonWindows` on Windows). Install it from the new release and sign in again. The old updater cannot install it in place, and the new app does not read the old app’s local credentials or theme preferences. Your account and conversations stay on the server. After verifying the new app works, you can uninstall Agent and replace its old shortcuts.
+
+The server image moves to `ghcr.io/everyonesoftware/daemon`. Keep the existing project name and `/data` volume. With the old Compose file, stop the `everyoneagent` service before switching to the new file; then start `daemon`. Do not delete or recreate the data volume. If your deployment uses a custom volume or proxy target, preserve the data mount and point the proxy at the new service name. The server still opens the existing SQLite database and accepts existing session cookies.
 
 ## Run locally
 
@@ -48,7 +52,7 @@ Open http://127.0.0.1:8080. The container is published only on the host loopback
 
 Stop with `docker compose down`.
 
-Compose probes the public `/healthz` endpoint using `/agent healthz` every 30 seconds. The image also retains `/everyoneagent` as a compatibility alias for existing health checks. The command uses the container's `PORT` (default `8080`), requests the loopback endpoint with a three-second timeout, and exits successfully only for HTTP 200 without following redirects. It does not initialize storage or contact a model provider. This is a web-server liveness check, not a database or ChatGPT readiness check. Docker marks the container unhealthy after three consecutive failures; the restart policy does not restart a container solely because it is unhealthy.
+Compose probes the public `/healthz` endpoint using `/daemon healthz` every 30 seconds. The image retains `/agent` and `/everyoneagent` as compatibility aliases for existing health checks. The command uses the container's `PORT` (default `8080`), requests the loopback endpoint with a three-second timeout, and exits successfully only for HTTP 200 without following redirects. It does not initialize storage or contact a model provider. This is a web-server liveness check, not a database or ChatGPT readiness check. Docker marks the container unhealthy after three consecutive failures; the restart policy does not restart a container solely because it is unhealthy.
 
 ## Daemon in the browser
 

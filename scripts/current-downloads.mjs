@@ -2,15 +2,15 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { client, discover, options } from './native-release.mjs';
+import { client, discover, discoverHistorical, options, repository } from './native-release.mjs';
 const start='<!-- current-downloads:start -->',end='<!-- current-downloads:end -->';
 export function renderDownloads(inventory) {
   const row=(key,title,action,status)=>{const i=inventory[key];return i?`| ${title} | ${i.manifest.versionName??i.manifest.version} | [${action}](${i.url}) · [SHA-256](${i.checksum}) | ${status} |`:`| ${title} | — | Not yet published | ${status} |`;};
   const c=inventory.container;
   return ['## Current downloads','','Each platform keeps its independently verified version and original download URL.','','| Platform | Version | Download | Status |','| --- | --- | --- | --- |',
-    row('windows','Windows x64','Download installer (.exe)','Unsigned alpha; Windows may display a security warning. Requires your Agent server.'),
-    row('android','Android','Download APK','Signed alpha; user-consented installation. Requires your Agent server.'),
-    c?`| Container / Web server | ${c.manifest.version} | \`${c.manifest.image}\` · [Publication manifest](${c.url}) | [Deployment instructions](https://github.com/${inventory.repository}/blob/main/README.md#run-locally); requires server and local Agent account. |`:'| Container / Web server | — | [Deployment instructions](#run-locally) | No verified publication manifest yet; existing registry images are not relabeled. Requires server and local Agent account. |',
+    row('windows','Windows x64','Download installer (.exe)','Unsigned alpha; Windows may display a security warning. Requires your Daemon server.'),
+    row('android','Android','Download APK','Signed alpha; user-consented installation. Requires your Daemon server.'),
+    c?`| Container / Web server | ${c.manifest.version} | \`${c.manifest.image}\` · [Publication manifest](${c.url}) | [Deployment instructions](https://github.com/${inventory.repository}/blob/main/README.md#run-locally); requires server and local Daemon account. |`:'| Container / Web server | — | [Deployment instructions](#run-locally) | No verified Daemon publication manifest yet; existing registry images are not relabeled. Requires server and local Daemon account. |',
     '', 'Unchanged platforms are not rebuilt, copied, or relabeled for newer project releases. Native clients connect to your self-hosted server; they do not include a model runtime.'].join('\n');
 }
 export function replaceDownloads(text,table) {
@@ -30,7 +30,8 @@ export function refresh({remote,inventory=discover(remote),publish=false,current
   const readmePath='contents/README.md?ref='+encodeURIComponent(branch),original=remote.api(readmePath);
   if(original.encoding!=='base64'||!original.sha||typeof original.content!=='string')throw new Error('Invalid README blob.');
   const oldReadme=Buffer.from(original.content,'base64').toString(),readme=replaceDownloads(oldReadme,table);
-  const target=remote.list().filter(r=>!r.draft&&!r.prerelease&&/^v0\.1\.[1-9][0-9]*$/.test(r.tag_name)).sort((a,b)=>Number(b.tag_name.split('.').at(-1))-Number(a.tag_name.split('.').at(-1)))[0];
+  const eligible=new Map(['android','windows','container'].flatMap(p=>inventory[p]?[ [inventory[p].releaseId,inventory[p].tag] ]:[]));
+  const target=remote.list().filter(r=>!r.draft&&!r.prerelease&&eligible.get(r.id)===r.tag_name).sort((a,b)=>Number(b.tag_name.split('.').at(-1))-Number(a.tag_name.split('.').at(-1)))[0];
   const releaseNotes=target?replaceDownloads(target.body??'',table):null;
   if(publish) {
     if(target) {
@@ -46,9 +47,18 @@ export function refresh({remote,inventory=discover(remote),publish=false,current
   return {inventory,table,readme,releaseNotes,tag:target?.tag_name??null,published:publish};
 }
 export function main(argv=process.argv.slice(2),{makeClient=client}={}) {
+  if(argv[0]==='historical') {
+    const o=options(argv.slice(1),['repository','output-directory']);
+    const inventory=discoverHistorical(makeClient(o.repository??repository));
+    const report={identity:'historical-agent',...inventory},bytes=JSON.stringify(report,null,2)+'\n';
+    if(o['output-directory']) {mkdirSync(o['output-directory'],{recursive:true});writeFileSync(join(o['output-directory'],'historical-inventory.json'),bytes);}
+    console.log(bytes.trimEnd());return report;
+  }
   const o=options(argv,['repository','output-directory','publish']);
   if(!o.publish&&!o['output-directory'])throw new Error('Preview requires --output-directory.');
-  const result=refresh({remote:makeClient(o.repository),publish:Boolean(o.publish)});
+  const repo=o.repository??repository;
+  if(o.publish&&repo.toLowerCase()!==repository) throw new Error('Daemon publication requires '+repository+'.');
+  const result=refresh({remote:makeClient(repo),publish:Boolean(o.publish)});
   if(o['output-directory']) {mkdirSync(o['output-directory'],{recursive:true});for(const [name,text] of [['inventory.json',JSON.stringify(result.inventory,null,2)+'\n'],['README.md',result.readme],['release.md',result.releaseNotes??result.table]])writeFileSync(join(o['output-directory'],name),text);}
   console.log(JSON.stringify({tag:result.tag,published:result.published},null,2));return result;
 }

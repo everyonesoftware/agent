@@ -11,5 +11,5 @@ test('Windows acceptance inspects actual taskbar identity and icon separately fr
 });
 
 test('taskbar-only changes keep Android and container inputs unchanged', () => {
- for (const file of ['apps/windows/Agent.App/TaskbarIcon.cs', 'apps/windows/generate-icons.mjs', 'scripts/windows-build.ps1', 'scripts/test-windows-installer.ps1']) assert.deepEqual(affected([file]), ['windows']);
+ for (const file of ['apps/windows/Daemon.App/RunningTaskbarIdentity.cs', 'apps/windows/generate-icons.mjs', 'scripts/windows-build.ps1', 'scripts/test-windows-installer.ps1']) assert.deepEqual(affected([file]), ['windows']);
 });

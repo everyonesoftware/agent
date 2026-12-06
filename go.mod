@@ -1,4 +1,4 @@
-module everyoneagent
+module github.com/everyonesoftware/daemon
 
 go 1.25.0
 

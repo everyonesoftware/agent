@@ -1,4 +1,4 @@
-package com.everyonesoftware.agent
+package com.everyonesoftware.daemon
 
 import kotlinx.coroutines.*
 import org.junit.Assert.*

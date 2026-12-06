@@ -23,7 +23,7 @@ test('real Git publication baselines retain Android after README/control-plane e
     assert.deepEqual(affected(['server.go']),['container']);
   } finally { rmSync(root,{recursive:true,force:true}); }
 });
-const releaseWorkflow=readFileSync(new URL('../.github/workflows/publish-image.yml',import.meta.url),'utf8');
+const releaseWorkflow=readFileSync(new URL('../.github/workflows/publish-image.yml',import.meta.url),'utf8').replaceAll('\r\n','\n');
 test('real Git retirement of browser-only install files does not select native packages',()=>{
   const root=mkdtempSync(join(tmpdir(),'agent-select-web-retirement-'));
   const git=(...args)=>execFileSync('git',['-C',root,...args],{encoding:'utf8'}).trim();

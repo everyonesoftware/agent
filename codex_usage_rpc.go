@@ -103,7 +103,7 @@ func startCodexProtocolCommand(ctx context.Context, cmd *exec.Cmd, inference boo
 	go r.write()
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if err := r.call(ctx, "initialize", map[string]any{"clientInfo": map[string]string{"name": "everyoneagent_usage", "version": "1.0.0"}, "capabilities": map[string]bool{"experimentalApi": true}}, nil); err != nil {
+	if err := r.call(ctx, "initialize", map[string]any{"clientInfo": map[string]string{"name": "daemon_usage", "version": "1.0.0"}, "capabilities": map[string]bool{"experimentalApi": true}}, nil); err != nil {
 		r.Close()
 		return nil, errCodexUsageRPC
 	}

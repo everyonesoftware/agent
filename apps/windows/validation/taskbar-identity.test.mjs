@@ -14,32 +14,32 @@ test('generator emits an immutable full SHA256 taskbar ICO with exact original b
     try {
         const generator = fileURLToPath(new URL('../generate-icons.mjs', import.meta.url));
         execFileSync(process.execPath, [generator, out]);
-        const original = fs.readFileSync(path.join(out, 'Agent.ico'));
-        const filename = `Agent-${createHash('sha256').update(original).digest('hex')}.ico`;
+        const original = fs.readFileSync(path.join(out, 'Daemon.ico'));
+        const filename = `Daemon-${createHash('sha256').update(original).digest('hex')}.ico`;
         assert.ok(fs.existsSync(path.join(out, filename)), 'missing content-addressed taskbar ICO');
         assert.deepEqual(fs.readFileSync(path.join(out, filename)), original);
-        assert.deepEqual(fs.readFileSync(new URL(`../Agent.App/Assets/${filename}`, import.meta.url)), original);
+        assert.deepEqual(fs.readFileSync(new URL(`../Daemon.App/Assets/${filename}`, import.meta.url)), original);
         execFileSync(process.execPath, [generator, out]);
-        assert.deepEqual(fs.readdirSync(out).filter(n => /^Agent-[0-9a-f]{64}\.ico$/.test(n)), [filename]);
+        assert.deepEqual(fs.readdirSync(out).filter(n => /^Daemon-[0-9a-f]{64}\.ico$/.test(n)), [filename]);
         assert.deepEqual(fs.readFileSync(path.join(out, filename)), original);
     } finally { fs.rmSync(out, {recursive: true, force: true}); }
 });
 
 test('running HWND receives installed taskbar identity before activation and clears before close', () => {
-    const program = read('../Agent.App/Program.cs');
+    const program = read('../Daemon.App/Program.cs');
     assert.match(program, /window\.AttachTaskbarIdentity\(\);\s*window\.Activate\(\)/, 'running taskbar hookup is missing before Activate');
-    const helper = read('../Agent.App/RunningTaskbarIdentity.cs');
+    const helper = read('../Daemon.App/RunningTaskbarIdentity.cs');
     assert.match(helper, /VelopackLocator\.Current/);
     assert.match(helper, /string\.IsNullOrWhiteSpace\(locator\.AppUserModelId\)/);
     assert.match(helper, /locator\.CurrentlyInstalledVersion is null/);
-    assert.match(helper, /Path\.Combine\(locator\.RootAppDir,"Agent\.exe"\)/);
+    assert.match(helper, /Path\.Combine\(locator\.RootAppDir,"Daemon\.exe"\)/);
     assert.match(helper, /Path\.Combine\(locator\.RootAppDir,"Daemon\.exe"\)/);
     assert.match(helper, /WindowNative\.GetWindowHandle\(window\)/);
     assert.match(helper, /SHA256\.HashData/);
     assert.match(helper, /Convert\.ToHexStringLower/);
     assert.match(helper, /File\.Exists\(iconPath\)/);
     assert.ok(helper.includes('theme.Id}-{digest}.ico'));
-    assert.ok(read('../Agent.App/MainWindow.Appearance.cs').includes('taskbarIdentity?.SetTheme(selectedTheme)'));
+    assert.ok(read('../Daemon.App/MainWindow.Appearance.cs').includes('taskbarIdentity?.SetTheme(selectedTheme)'));
     assert.match(helper, /SetString\(RelaunchCommand,.*launcher/);
     assert.match(helper, /SetString\(RelaunchIconResource,iconPath\+",0"\)/);
     assert.match(helper, /SetString\(RelaunchDisplayNameResource,"Daemon"\)/);
@@ -74,8 +74,8 @@ test('running HWND receives installed taskbar identity before activation and cle
 });
 
 test('content-addressed ICOs are removed from implicit items and copied exactly once', () => {
-    const project = read('../Agent.App/Agent.App.csproj');
-    assert.match(project, /<Content Remove="[^"]*Assets\/Agent-\*\.ico/);
-    assert.match(project, /<None Remove="[^"]*Assets\/Agent-\*\.ico/);
-    assert.match(project, /<Content Include="Assets\/Agent-\*\.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"\/>/);
+    const project = read('../Daemon.App/Daemon.App.csproj');
+    assert.match(project, /<Content Remove="[^"]*Assets\/Daemon-\*\.ico/);
+    assert.match(project, /<None Remove="[^"]*Assets\/Daemon-\*\.ico/);
+    assert.match(project, /<Content Include="Assets\/Daemon-\*\.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"\/>/);
 });

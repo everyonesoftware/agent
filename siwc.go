@@ -1325,7 +1325,7 @@ func (s *siwcService) callbackHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
 	connectionNotice := "ChatGPT sign-in completed, but plan usage is not enabled for this account. Return to Agent and choose Continue with ChatGPT to review the permission."
 	if hasPlanUsageScope(scopes) {
-		connectionNotice = "Agent is authorized to use the ChatGPT plan for this household."
+		connectionNotice = "Daemon is authorized to use the ChatGPT plan for this household."
 	}
 	if pending.newRegistration && pending.previousActiveID != "" {
 		connectionNotice = "The ChatGPT account was added. The active household account was not changed; choose the new account from the account selector on the Agent host to use it."

@@ -100,7 +100,7 @@ try{
  mode='';await click('research-settings-retry');await settled();
  ok(await js("document.querySelector('#research-budget-maximum').value==='2100'"),'Explicit metadata retry preserves cap draft');
  await editBudget('research-budget-maximum','2000');
- ok(await js("Array.from(document.querySelectorAll('.settings-content > .settings-card')).map(e=>e.querySelector('h2').textContent).join('|')==='Current version: 42|ChatGPT connection|Web research|Permissions|Memory|Reset password|Sign out'"),'Permissions follows Web research and preserves the existing Settings order');
+ ok(await js("Array.from(document.querySelectorAll('.settings-content > .settings-card')).map(e=>e.querySelector('h2').textContent).join('|')==='Appearance|Current version: 42|ChatGPT connection|Web research|Permissions|Memory|Reset password|Sign out'"),'Appearance leads Settings and Permissions still follows Web research');
  await fill();await click('research-key-show');ok(await js("document.querySelector('#research-api-key').type==='text' && document.querySelector('#research-api-key').value.length>0"),'Showing candidate preserves the unsaved value');
  for(const width of [1280,390,320]){
   await cdp('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<600});

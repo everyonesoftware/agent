@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawnSync, execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,16 +9,30 @@ import { isDeepStrictEqual } from 'node:util';
 import { changelog, windowsPublicationHistory } from './native-changelog.mjs';
 export const sha256 = b=>createHash('sha256').update(b).digest('hex');
 const sha=/^[a-f0-9]{40}$/, digest=/^[a-f0-9]{64}$/;
-const names={android:'agent-android-release.json',windows:'agent-windows-release.json',container:'agent-container-release.json'};
-const legacyAndroidInstaller='Agent-android.apk', legacyWindowsInstaller='AgentWindows-win-x64-Setup.exe';
-const androidInstaller=version=>`Agent-android-${version}.apk`;
-const windowsInstaller=version=>`AgentWindows-${version}-win-x64-Setup.exe`;
+export const repository='everyonesoftware/daemon';
+const identity=(prefix,brand)=>({
+  names:Object.fromEntries(['android','windows','container'].map(p=>[p,`${prefix}-${p}-release.json`])),
+  changelog:p=>`${prefix}-${p}-changelog.json`,
+  apk:`${brand}-android.apk`,androidInstaller:version=>`${brand}-android-${version}.apk`,
+  windowsId:`${brand}Windows`,windowsInstaller:version=>`${brand}Windows-${version}-win-x64-Setup.exe`,
+  fullPackage:version=>`${brand}Windows-${version}-win-x64-full.nupkg`,image:`ghcr.io/everyonesoftware/${prefix}`,
+  assets:{android:new RegExp(`^${brand}-android(?:-[^/]+)?\\.apk(?:\\.sha256)?$`),windows:new RegExp(`^${brand}Windows-`)},
+});
+const current=identity('daemon','Daemon'),legacy=identity('agent','Agent');
+const windowsFeed='releases.win-x64.json',windowsAux=['RELEASES','RELEASES-win-x64','assets.win-x64.json'];
+const applicationId='com.everyonesoftware.daemon';
+const androidSigner='690987d5e9611640779257247f97de327831a01c4cf771ddf4f57dff5da8a5c0';
 const manifestLimit=1024*1024;
 export function verifiedAndroidSigner(output) {
   const count=/^Number of signers:\s*(\d+)\s*$/m.exec(output)?.[1];
   const certificates=[...output.matchAll(/^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})\s*$/gm)];
-  if(count!=='1'||certificates.length!==1||certificates[0][1].toLowerCase()!=='690987d5e9611640779257247f97de327831a01c4cf771ddf4f57dff5da8a5c0') throw new Error('APK must have exactly one dedicated Agent signer.');
+  if(count!=='1'||certificates.length!==1||certificates[0][1].toLowerCase()!==androidSigner) throw new Error('APK must have exactly one dedicated Daemon signer (existing release key).');
   return certificates[0][1].toLowerCase();
+}
+export function verifyAndroidBadging(output,{count,version}) {
+  const packages=output.split(/\r?\n/).filter(line=>line.startsWith('package:'));
+  const expected=`package: name='${applicationId}' versionCode='${count}' versionName='${version}'`;
+  if(packages.length!==1||!(packages[0]===expected||packages[0].startsWith(expected+' '))) throw new Error('APK package/version mismatch.');
 }
 export function options(argv,allowed) {
   const o={}; for(let i=0;i<argv.length;i++) { const key=argv[i].replace(/^--/,''); if(!argv[i].startsWith('--')||!allowed.includes(key)||Object.hasOwn(o,key)) throw new Error('Invalid option: '+argv[i]); if(key==='publish') o[key]=true; else { const value=argv[++i]; if(!value||value.startsWith('--')) throw new Error('Missing option value.'); o[key]=value; } } return o;
@@ -37,12 +51,15 @@ export function source(root='.') {
 }
 function json(files,name) { if(!files.has(name)||files.get(name).length>manifestLimit) throw new Error('Missing/oversized manifest: '+name); return JSON.parse(files.get(name)); }
 export function verifyPlatform(platform,files,expected={}) {
-  const m=json(files,names[platform]);
+  return verifyIdentity(platform,files,expected,current);
+}
+function verifyIdentity(platform,files,expected,layout) {
+  const m=json(files,layout.names[platform]);
   if(m.schemaVersion!==1||m.platform!==platform||!sha.test(m.commit)||!Number.isSafeInteger(m.versionCode)||m.versionCode<1) throw new Error('Invalid publication source/schema.');
   const version=`0.1.${m.versionCode}`;
   if((platform==='android'?m.versionName:m.version)!==(platform==='container'?String(m.versionCode):version) || (expected.commit&&expected.commit!==m.commit)||(expected.count&&expected.count!==m.versionCode)) throw new Error('Publication source/version mismatch.');
   if(platform==='container') {
-    if(m.version!==String(m.versionCode)||m.image!==`ghcr.io/everyonesoftware/agent:${m.versionCode}`||!/^sha256:[a-f0-9]{64}$/.test(m.digest)) throw new Error('Invalid container identity.');
+    if(m.image!==`${layout.image}:${m.versionCode}`||!/^sha256:[a-f0-9]{64}$/.test(m.digest)) throw new Error('Invalid container identity.');
     return m;
   }
   const check=(entry,name)=>{
@@ -54,31 +71,36 @@ export function verifyPlatform(platform,files,expected={}) {
     if(files.get(name+'.sha256')?.toString()!==`${entry.sha256}  ${name}\n`) throw new Error('Checksum mismatch.');
   };
   if(platform==='android') {
-    checkInstaller(m.apk,legacyAndroidInstaller);
-    if(Object.hasOwn(m,'downloadApk')) checkInstaller({...m.apk,name:m.downloadApk},androidInstaller(version));
+    if(layout===current&&m.applicationId!==applicationId) throw new Error('Android application identity mismatch.');
+    checkInstaller(m.apk,layout.apk);
+    if(layout===current||Object.hasOwn(m,'downloadApk')) checkInstaller({...m.apk,name:m.downloadApk},layout.androidInstaller(version));
   } else {
-    checkInstaller(m.installer,m.installer?.name===legacyWindowsInstaller?legacyWindowsInstaller:windowsInstaller(version));
+    checkInstaller(m.installer,windowsSetup(m,layout));
   }
-  if(platform==='android') { if(!digest.test(m.signingCertificateSha256)||m.signingCertificateSha256!=='690987d5e9611640779257247f97de327831a01c4cf771ddf4f57dff5da8a5c0') throw new Error('Invalid signing certificate.'); }
+  if(platform==='android') { if(m.signingCertificateSha256!==androidSigner) throw new Error('Invalid signing certificate.'); }
   else {
-    const name=`AgentWindows-${version}-win-x64-full.nupkg`; check(m.package,name);
-    const feed=json(files,'releases.win-x64.json');
+    const name=layout.fullPackage(version); check(m.package,name);
+    const feed=json(files,windowsFeed);
     if(!Array.isArray(feed.Assets)||feed.Assets.length!==1) throw new Error('Windows feed must describe exactly one full package.');
     const a=feed.Assets[0], bytes=files.get(name);
-    if(a.PackageId!=='AgentWindows'||a.Version!==version||a.Type!=='Full'||a.FileName!==name||a.Size!==bytes.length||(!a.SHA256&&!a.SHA1)) throw new Error('Windows feed identity mismatch.');
+    if(a?.PackageId!==layout.windowsId||a.Version!==version||a.Type!=='Full'||a.FileName!==name||a.Size!==bytes.length||(!a.SHA256&&!a.SHA1)) throw new Error('Windows feed identity mismatch.');
     for(const [key,algo] of [['SHA256','sha256'],['SHA1','sha1']]) if(a[key]&&a[key].toLowerCase()!==createHash(algo).update(bytes).digest('hex')) throw new Error('Windows feed hash mismatch.');
   }
   return m;
 }
-function required(platform,manifest) {
-  if(platform==='container') return [names.container];
+function windowsSetup(manifest,layout) {
+  const fixed=`${layout.windowsId}-win-x64-Setup.exe`;
+  return layout===legacy&&manifest.installer?.name===fixed?fixed:layout.windowsInstaller(`0.1.${manifest.versionCode}`);
+}
+function required(platform,manifest,layout=current) {
+  if(platform==='container') return [layout.names.container];
   const version=`0.1.${manifest.versionCode}`;
   if(platform==='android') {
-    const installers=[legacyAndroidInstaller,...(Object.hasOwn(manifest,'downloadApk')?[androidInstaller(version)]:[])];
-    return [...installers.flatMap(name=>[name,name+'.sha256']),names.android];
+    const installers=[layout.apk,...(layout===current||Object.hasOwn(manifest,'downloadApk')?[layout.androidInstaller(version)]:[])];
+    return [...installers.flatMap(name=>[name,name+'.sha256']),layout.names.android];
   }
-  const installer=manifest.installer?.name===legacyWindowsInstaller?legacyWindowsInstaller:windowsInstaller(version);
-  return [installer,installer+'.sha256',`AgentWindows-${version}-win-x64-full.nupkg`,'releases.win-x64.json',names.windows];
+  const installer=windowsSetup(manifest,layout);
+  return [installer,installer+'.sha256',layout.fullPackage(version),windowsFeed,layout.names.windows];
 }
 export function client(repository,{run=invoke}={}) {
   if(!/^[A-Za-z0-9_-][A-Za-z0-9_.-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(repository??'')||repository.split('/').some(s=>s==='.'||s==='..')) throw new Error('Invalid repository.');
@@ -97,62 +119,105 @@ export function client(repository,{run=invoke}={}) {
     verifyContainer:m=>{const remote=JSON.parse(run('docker',['buildx','imagetools','inspect',m.image,'--format','{{json .Manifest}}'])); if(remote.digest!==m.digest) throw new Error('Registry digest readback mismatch.');},
   };
 }
-export function discover(remote) {
+const marked=(layout,platform,name)=>name===layout.names[platform]||name===layout.changelog(platform)||Boolean(layout.assets[platform]?.test(name));
+const allowed=(platform,manifest,layout=current)=>new Set([...required(platform,manifest,layout),layout.changelog(platform),...(platform==='windows'?windowsAux:[])]);
+function checkedAsset(remote,release,assets,name,{historical=false}={}) {
+  const match=assets.filter(a=>a.name===name), asset=match[0];
+  const repos=[remote.repository.toLowerCase(),...(historical&&remote.repository.toLowerCase()===repository?['everyonesoftware/agent']:[])];
+  const [,sourceRepo,suffix]=/^https:\/\/github\.com\/([^/]+\/[^/]+)(\/.*)$/.exec(asset?.browser_download_url)??[];
+  if(match.length!==1||asset.state!=='uploaded'||!Number.isSafeInteger(asset.id)||asset.id<=0||!Number.isSafeInteger(asset.size)||asset.size<=0||(!release.draft&&(!repos.includes(sourceRepo?.toLowerCase())||suffix!==`/releases/download/${release.tag_name}/${name}`))) throw new Error('Incomplete/invalid publication asset: '+name);
+  return asset;
+}
+
+export const discover=remote=>discoverIdentity(remote,current);
+export const discoverHistorical=remote=>discoverIdentity(remote,legacy);
+function discoverIdentity(remote,layout) {
   const result={repository:remote.repository,android:null,windows:null,container:null};
   const releases=remote.list().filter(r=>!r.draft&&!r.prerelease&&/^v0\.1\.[1-9][0-9]*$/.test(r.tag_name)).sort((a,b)=>Number(b.tag_name.split('.').at(-1))-Number(a.tag_name.split('.').at(-1)));
   for(const r of releases) {
     const count=Number(r.tag_name.split('.').at(-1)); if(!Number.isSafeInteger(count)) throw new Error('Unsafe release version.');
     const assets=remote.assets(r);
     for(const platform of ['android','windows','container']) {
-      const hasPlatformAssets=assets.some(a=>a.name===names[platform] || (platform==='android' && /^Agent-android(?:-[^/]+)?\.apk(?:\.sha256)?$/.test(a.name)) || (platform==='windows' && (/^AgentWindows-/.test(a.name) || ['releases.win-x64.json','assets.win-x64.json','RELEASES','RELEASES-win-x64'].includes(a.name))));
-      if(result[platform]||!hasPlatformAssets) continue;
-      if(!assets.some(a=>a.name===names[platform])) throw new Error('Incomplete/invalid publication asset: '+names[platform]);
+      if(result[platform]) continue;
+      const named=assets.some(a=>marked(layout,platform,a.name));
+      const legacyWindows=platform==='windows'&&assets.some(a=>marked(legacy,platform,a.name));
+      // Both layouts use the same feed filenames. Shared files belonging to a
+      // historical Windows publication are not evidence of a Daemon build.
+      const sharedWindows=layout===current&&platform==='windows'&&!legacyWindows&&assets.some(a=>[windowsFeed,...windowsAux].includes(a.name));
+      if(!named&&!sharedWindows) continue;
+      if(platform==='windows'&&legacyWindows&&assets.some(a=>marked(current,platform,a.name))) throw new Error('Mixed Windows publication identities.');
+      const metadataName=layout.names[platform];
       const files=new Map();
-      const fetchAsset=name=>{
-        const match=assets.filter(a=>a.name===name);
-        if(match.length!==1||match[0].state!=='uploaded'||!Number.isSafeInteger(match[0].id)||match[0].id<=0||match[0].size<=0||match[0].browser_download_url!==`https://github.com/${remote.repository}/releases/download/${r.tag_name}/${name}`) throw new Error('Incomplete/invalid publication asset: '+name);
-        const bytes=remote.bytes(match[0]); if(bytes.length!==match[0].size) throw new Error('Asset bytes size readback mismatch.'); files.set(name,bytes);
+      const fetchAsset=(name,historical=layout===legacy)=>{
+        const asset=checkedAsset(remote,r,assets,name,{historical});
+        if((name===metadataName||name===windowsFeed)&&asset.size>manifestLimit) throw new Error('Oversized publication asset: '+name);
+        const bytes=remote.bytes(asset); if(bytes.length!==asset.size) throw new Error('Asset bytes size readback mismatch.'); files.set(name,bytes);
       };
-      fetchAsset(names[platform]);
-      const metadata=json(files,names[platform]);
+      // An unaccompanied feed is ambiguous until its own package identity is
+      // read. It can prove that no Daemon build is present, never an Agent baseline.
+      if(sharedWindows&&!named&&assets.some(a=>a.name===windowsFeed)) {
+        fetchAsset(windowsFeed,true);
+        const feed=json(files,windowsFeed);
+        if(Array.isArray(feed?.Assets)&&feed.Assets.length&&feed.Assets.every(a=>a?.PackageId===legacy.windowsId&&legacy.assets.windows.test(a.FileName))) continue;
+      }
+      fetchAsset(metadataName);
+      const metadata=json(files,metadataName);
       if(metadata.versionCode!==count) throw new Error('Publication source/version mismatch.');
-      const expected=required(platform,metadata);
-      const versionedInstaller=platform==='android'?/^Agent-android-[^/]+\.apk(?:\.sha256)?$/:platform==='windows'?/^AgentWindows-[^/]+-win-x64-Setup\.exe(?:\.sha256)?$/:null;
-      const untracked=assets.find(a=>versionedInstaller?.test(a.name)&&!expected.includes(a.name));
-      if(untracked) throw new Error('Untracked versioned installer asset: '+untracked.name);
-      for(const name of expected) if(!files.has(name)) fetchAsset(name);
-      const manifest=verifyPlatform(platform,files,{count});
+      const approved=allowed(platform,metadata,layout);
+      const untracked=assets.find(a=>marked(layout,platform,a.name)&&!approved.has(a.name));
+      if(untracked) throw new Error('Untracked publication asset: '+untracked.name);
+      for(const name of required(platform,metadata,layout)) if(!files.has(name)) fetchAsset(name);
+      const manifest=verifyIdentity(platform,files,{count},layout);
       if(r.target_commitish!==manifest.commit||remote.tag(r.tag_name)!==manifest.commit) throw new Error('Release tag/source mismatch.');
       if(platform==='container') remote.verifyContainer(manifest);
-      const name=platform==='android'?(manifest.downloadApk??manifest.apk.name):platform==='windows'?manifest.installer.name:names.container;
-      result[platform]={manifest,tag:r.tag_name,releaseId:r.id,url:`https://github.com/${remote.repository}/releases/download/${r.tag_name}/${name}`,checksum:`https://github.com/${remote.repository}/releases/download/${r.tag_name}/${name}.sha256`};
+      const urlOf=name=>assets.find(a=>a.name===name).browser_download_url;
+      const name=platform==='android'?(manifest.downloadApk??manifest.apk.name):platform==='windows'?manifest.installer.name:metadataName;
+      result[platform]={manifest,tag:r.tag_name,releaseId:r.id,url:urlOf(name),...(platform==='container'?{}:{checksum:urlOf(name+'.sha256')})};
     }
+    if(result.android&&result.windows&&result.container) break;
   }
   return result;
 }
 export function publishInventory(remote,{commit,count,items,notes=''}) {
   if(!sha.test(commit)||!Number.isSafeInteger(count)||count<1||!items.length) throw new Error('Invalid publication request.');
   const tag=`v0.1.${count}`, title=`Daemon 0.1.${count}`;
-  for(const i of items) verifyPlatform(i.platform,i.files,{commit,count});
-  let r=remote.list().find(r=>r.tag_name===tag);
-  if(r) {
-    let tagCommit;
-    try { tagCommit=remote.tag(tag); } catch(error) { if(!r.draft||!/HTTP 404/.test(error.message))throw error; }
-    // Accept the old display name for an idempotent rerun; never retitle a historical release.
-    if(r.target_commitish!==commit||![title,`Agent 0.1.${count}`].includes(r.name)||r.prerelease||(tagCommit&&tagCommit!==commit)) throw new Error('Existing release source identity conflict.');
+  const platforms=new Set(), pending=new Map();
+  for(const {platform,files} of items) {
+    if(platforms.has(platform)) throw new Error('Duplicate publication platform.');
+    platforms.add(platform);
+    const manifest=verifyPlatform(platform,files,{commit,count});
+    assertAllowed(platform,files,manifest);
+    for(const [name,bytes] of files) pending.set(name,bytes);
+    if(platform==='container') remote.verifyContainer(manifest);
   }
-  else {r=remote.create({tag_name:tag,target_commitish:commit,name:title,body:notes,draft:true,prerelease:false,make_latest:'false'});if(r.target_commitish!==commit||r.tag_name!==tag) throw new Error('Release creation readback mismatch.');}
+  let r=remote.list().find(r=>r.tag_name===tag);
+  let tagCommit;
+  try { tagCommit=remote.tag(tag); } catch(error) { if((r&&!r.draft)||!/HTTP 404\b/.test(error.message))throw error; }
+  if(tagCommit&&tagCommit!==commit) throw new Error('Existing release source identity conflict.');
+  if(r) {
+    if(r.target_commitish!==commit||r.name!==title||r.prerelease) throw new Error('Existing release source identity conflict.');
+  } else {
+    r=remote.create({tag_name:tag,target_commitish:commit,name:title,body:notes,draft:true,prerelease:false,make_latest:'false'});
+    if(r.target_commitish!==commit||r.tag_name!==tag||r.name!==title||!r.draft||r.prerelease) throw new Error('Release creation readback mismatch.');
+  }
+  const existing=remote.assets(r);
+  if(existing.some(a=>['android','windows','container'].some(p=>marked(legacy,p,a.name)))) throw new Error('Historical release cannot accept Daemon assets.');
+  // Preflight all conflicts before attaching anything to an existing release.
+  for(const [name,bytes] of pending) {
+    const match=existing.filter(a=>a.name===name);
+    if(match.length>1||match.length===1&&!remote.bytes(match[0]).equals(bytes)) throw new Error('Existing asset bytes conflict: '+name);
+  }
   const stableAsset = asset => Object.fromEntries(Object.entries(asset).filter(([key])=>key!=='download_count'));
-  const preexisting = new Map(remote.assets(r).map(asset=>[asset.id,structuredClone(stableAsset(asset))]));
-  for(const item of items) for(const [name,bytes] of item.files) {
+  const preexisting = new Map(existing.map(asset=>[asset.id,structuredClone(stableAsset(asset))]));
+  for(const [name,bytes] of pending) {
     const current=remote.assets(r).filter(a=>a.name===name);
     if(current.length>1) throw new Error('Duplicate existing asset conflict.');
     if(current.length) {if(!remote.bytes(current[0]).equals(bytes)) throw new Error('Existing asset bytes conflict: '+name);}
     else remote.upload(r,name,bytes);
-    const readback=remote.assets(r).filter(a=>a.name===name);
-    if(readback.length!==1||!remote.bytes(readback[0]).equals(bytes)) throw new Error('Publication bytes readback mismatch: '+name);
+    const readback=checkedAsset(remote,r,remote.assets(r),name);
+    if(readback.size!==bytes.length||!remote.bytes(readback).equals(bytes)) throw new Error('Publication bytes readback mismatch: '+name);
   }
-  for(const item of items) if(item.platform==='container') remote.verifyContainer(item.manifest);
+
   // Users may download while we verify. All other preexisting asset fields,
   // including IDs, labels, state and hashes, must remain unchanged.
   const after = remote.assets(r);
@@ -161,14 +226,22 @@ export function publishInventory(remote,{commit,count,items,notes=''}) {
     if(matching.length!==1||!isDeepStrictEqual(stableAsset(matching[0]),original)) throw new Error('A preexisting asset changed during publication.');
   }
   if(r.draft) remote.edit(r.id,{draft:false,prerelease:false,make_latest:'true'});
-  const verified=remote.get(r.id); if(verified.draft||verified.prerelease||verified.target_commitish!==commit||remote.tag(tag)!==commit) throw new Error('Stable release readback mismatch.');
+  const verified=remote.get(r.id); if(verified.draft||verified.prerelease||verified.target_commitish!==commit||verified.tag_name!==tag||verified.name!==title||remote.tag(tag)!==commit) throw new Error('Stable release readback mismatch.');
+  const stable=remote.assets(verified);
+  for(const [name,bytes] of pending) {
+    const asset=checkedAsset(remote,verified,stable,name);
+    if(asset.size!==bytes.length||asset.id!==after.find(a=>a.name===name)?.id) throw new Error('Stable asset readback mismatch: '+name);
+  }
   return verified;
+}
+function assertAllowed(platform,files,manifest) {
+  const approved=allowed(platform,manifest);
+  for(const name of files.keys()) if(!approved.has(name)) throw new Error('Unexpected publication file: '+name);
 }
 export function loadDirectory(platform,directory,expected={}) {
   const files=new Map(readdirSync(directory,{withFileTypes:true}).filter(f=>f.isFile()).map(f=>[f.name,readFileSync(join(directory,f.name))]));
   const manifest=verifyPlatform(platform,files,expected);
-  const allowed=new Set([...required(platform,manifest),`agent-${platform}-changelog.json`,...(platform==='windows'?['RELEASES','RELEASES-win-x64','assets.win-x64.json']:[])]);
-  for(const name of files.keys()) if(!allowed.has(name)) throw new Error('Unexpected publication file: '+name);
+  assertAllowed(platform,files,manifest);
   return {platform,files,manifest};
 }
 export function publishRelease(remote,{root='.',identity,items}) {
@@ -183,10 +256,10 @@ export function publishRelease(remote,{root='.',identity,items}) {
         manifest.changelog={schemaVersion:1,truncated:true};
         bytes=encode();
       }
-      item.files.set(names.windows,bytes);
+      item.files.set(current.names.windows,bytes);
     }
     const notes=changelog({root,platform:item.platform,from:prior[item.platform]?.manifest.commit??null,to:identity.commit});
-    item.files.set(`agent-${item.platform}-changelog.json`,Buffer.from(JSON.stringify(notes,null,2)+'\n'));
+    item.files.set(current.changelog(item.platform),Buffer.from(JSON.stringify(notes,null,2)+'\n'));
     const groups=[['Improvements',notes.improvements],['Fixes',notes.fixes]].filter(([,entries])=>entries.length).map(([title,entries])=>`### ${title}\n\n`+entries.map(e=>`- ${e.text} (${e.commit.slice(0,7)})`).join('\n'));
     sections.push(`## ${item.platform==='android'?'Android':item.platform==='windows'?'Windows':'Container'}\n\n`+groups.join('\n\n'));
   }
@@ -198,25 +271,29 @@ export function main(argv=process.argv.slice(2)) {
   if(command==='package-android') {
     const identity=source(); const signer=invoke(o.apksigner,['verify','--verbose','--print-certs',o.apk]);
     const cert=verifiedAndroidSigner(signer);
-    const badging=invoke(o.aapt,['dump','badging',o.apk]);
-    if(!badging.includes(`package: name='com.everyonesoftware.agent' versionCode='${identity.count}' versionName='${identity.version}'`)) throw new Error('APK package/version mismatch.');
-    const bytes=readFileSync(o.apk), name=legacyAndroidInstaller, downloadApk=androidInstaller(identity.version), hash=sha256(bytes);
+    verifyAndroidBadging(invoke(o.aapt,['dump','badging',o.apk]),identity);
+    const bytes=readFileSync(o.apk), name=current.apk, downloadApk=current.androidInstaller(identity.version), hash=sha256(bytes);
     mkdirSync(o.directory,{recursive:true});
-    // Installed clients still require the fixed APK entry and filename.
+    // The Daemon updater uses the fixed APK entry; human downloads are versioned.
     for(const filename of [downloadApk,name]) {
       writeFileSync(join(o.directory,filename),bytes);
       writeFileSync(join(o.directory,filename+'.sha256'),`${hash}  ${filename}\n`);
     }
-    writeFileSync(join(o.directory,names.android),JSON.stringify({schemaVersion:1,platform:'android',versionName:identity.version,versionCode:identity.count,commit:identity.commit,apk:{name,size:bytes.length,sha256:hash},downloadApk,signingCertificateSha256:cert},null,2)+'\n');
+    writeFileSync(join(o.directory,current.names.android),JSON.stringify({schemaVersion:1,platform:'android',applicationId,versionName:identity.version,versionCode:identity.count,commit:identity.commit,apk:{name,size:bytes.length,sha256:hash},downloadApk,signingCertificateSha256:cert},null,2)+'\n');
     return loadDirectory('android',o.directory,identity);
   }
   if(command==='container') {
+    if(o.repository?.toLowerCase()!==repository) throw new Error('Daemon publication requires '+repository+'.');
     if(!sha.test(o.commit)||!/^sha256:[a-f0-9]{64}$/.test(o.digest??'')) throw new Error('Invalid container source/digest.');
-    const m={schemaVersion:1,platform:'container',version:String(o.count),versionCode:Number(o.count),commit:o.commit,image:`ghcr.io/everyonesoftware/agent:${o.count}`,digest:o.digest};
+    const m={schemaVersion:1,platform:'container',version:o.count,versionCode:Number(o.count),commit:o.commit,image:`${current.image}:${o.count}`,digest:o.digest};
     // Container keeps its numeric version identity, independently of native tags.
-    mkdirSync(o.directory,{recursive:true});writeFileSync(join(o.directory,names.container),JSON.stringify(m,null,2)+'\n');client(o.repository).verifyContainer(m);return;
+    const bytes=Buffer.from(JSON.stringify(m,null,2)+'\n'),name=current.names.container;
+    verifyPlatform('container',new Map([[name,bytes]]));
+    client(o.repository).verifyContainer(m);
+    mkdirSync(o.directory,{recursive:true});writeFileSync(join(o.directory,name),bytes);return;
   }
   if(command==='publish') {
+    if(o.repository?.toLowerCase()!==repository) throw new Error('Daemon publication requires '+repository+'.');
     const identity=source(),remote=client(o.repository),items=[];
     for(const platform of ['android','windows','container']) if(existsSync(join(o.directory,platform))) items.push(loadDirectory(platform,join(o.directory,platform),identity));
     return publishRelease(remote,{identity,items});

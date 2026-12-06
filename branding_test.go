@@ -22,7 +22,7 @@ func TestDefaultFoxArtwork(t *testing.T) {
 			t.Errorf("approved Red fox geometry missing %s", geometry)
 		}
 	}
-	for _, path := range []string{"apps/android/app/src/main/res/drawable-nodpi/agent_icon.png", "apps/windows/Agent.App/Assets/Agent.png"} {
+	for _, path := range []string{"apps/android/app/src/main/res/drawable-nodpi/agent_icon.png", "apps/windows/Daemon.App/Assets/Daemon.png"} {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)

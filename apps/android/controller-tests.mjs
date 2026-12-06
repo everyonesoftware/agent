@@ -17,12 +17,12 @@ const cp=specs.map(s=>jar(...s)).join(path.delimiter);
 const compiler=[jar('org.jetbrains.kotlin','kotlin-reflect','2.2.0'),jar('org.jetbrains.kotlin','kotlin-compiler-embeddable','2.2.21'),jar('org.jetbrains.kotlin','kotlin-script-runtime','2.2.21'),...cp.split(path.delimiter)].join(path.delimiter);
 const out=fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(),'android-controller-'));
 const java=process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME,'bin/java') : 'java';
-const src='app/src/main/java/com/everyonesoftware/agent/';
-const tests='app/src/test/java/com/everyonesoftware/agent/';
+const src='app/src/main/java/com/everyonesoftware/daemon/';
+const tests='app/src/test/java/com/everyonesoftware/daemon/';
 const classes=process.argv.slice(2).length ? process.argv.slice(2) : ['AgentControllerTest','AgentApiTest','ChatProtocolTest'];
 function run(args) { const r=spawnSync(java,args,{cwd:root,stdio:'inherit',timeout:120000}); if(r.error) throw r.error; if(r.status!==0) throw Object.assign(new Error('Controller test process failed'),{status:r.status || 1}); }
 try {
  run(['-cp',compiler,'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler','-no-stdlib','-no-reflect','-jvm-target','17','-classpath',cp,'-d',out,...['AgentApi.kt','ChatProtocol.kt','ResetCredits.kt'].map(f=>src+f),process.env.AGENT_CONTROLLER_SOURCE || src+'AgentController.kt',...classes.map(c=>(['AgentControllerRouterTest','AgentControllerSearchRouterTest'].includes(c) ? 'fixtures/' : tests)+c+'.kt')]);
- run(['-cp',out+path.delimiter+cp,'org.junit.runner.JUnitCore',...classes.map(c=>'com.everyonesoftware.agent.'+c)]);
+ run(['-cp',out+path.delimiter+cp,'org.junit.runner.JUnitCore',...classes.map(c=>'com.everyonesoftware.daemon.'+c)]);
 } catch(error) { process.exitCode=error.status || 1; if(!error.status) console.error(error); }
 finally { fs.rmSync(out,{recursive:true,force:true}); }
