@@ -7,9 +7,9 @@ Each platform keeps its independently verified version and original download URL
 
 | Platform | Version | Download | Status |
 | --- | --- | --- | --- |
-| Windows x64 | 0.1.122 | [Download installer (.exe)](https://github.com/everyonesoftware/agent/releases/download/v0.1.122/AgentWindows-0.1.122-win-x64-Setup.exe) · [SHA-256](https://github.com/everyonesoftware/agent/releases/download/v0.1.122/AgentWindows-0.1.122-win-x64-Setup.exe.sha256) | Unsigned alpha; Windows may display a security warning. Requires your Agent server. |
-| Android | 0.1.118 | [Download APK](https://github.com/everyonesoftware/agent/releases/download/v0.1.118/Agent-android-0.1.118.apk) · [SHA-256](https://github.com/everyonesoftware/agent/releases/download/v0.1.118/Agent-android-0.1.118.apk.sha256) | Signed alpha; user-consented installation. Requires your Agent server. |
-| Container / Web server | 116 | `ghcr.io/everyonesoftware/agent:116` · [Publication manifest](https://github.com/everyonesoftware/agent/releases/download/v0.1.116/agent-container-release.json) | [Deployment instructions](https://github.com/everyonesoftware/agent/blob/main/README.md#run-locally); requires server and local Agent account. |
+| Windows x64 | 0.1.127 | [Download installer (.exe)](https://github.com/everyonesoftware/daemon/releases/download/v0.1.127/DaemonWindows-0.1.127-win-x64-Setup.exe) · [SHA-256](https://github.com/everyonesoftware/daemon/releases/download/v0.1.127/DaemonWindows-0.1.127-win-x64-Setup.exe.sha256) | Unsigned alpha; Windows may display a security warning. Requires your Daemon server. |
+| Android | 0.1.127 | [Download APK](https://github.com/everyonesoftware/daemon/releases/download/v0.1.127/Daemon-android-0.1.127.apk) · [SHA-256](https://github.com/everyonesoftware/daemon/releases/download/v0.1.127/Daemon-android-0.1.127.apk.sha256) | Signed alpha; user-consented installation. Requires your Daemon server. |
+| Container / Web server | 127 | `ghcr.io/everyonesoftware/daemon:127` · [Publication manifest](https://github.com/everyonesoftware/daemon/releases/download/v0.1.127/daemon-container-release.json) | [Deployment instructions](https://github.com/everyonesoftware/daemon/blob/main/README.md#run-locally); requires server and local Daemon account. |
 
 Unchanged platforms are not rebuilt, copied, or relabeled for newer project releases. Native clients connect to your self-hosted server; they do not include a model runtime.
 <!-- current-downloads:end -->
